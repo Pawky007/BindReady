@@ -1,7 +1,7 @@
 /* Lets BindReady open without internet and be installed as an app.
    Online, it always fetches the newest files first; offline, it uses the saved copy.
    After changing any file, bump VERSION so old copies are cleared. */
-const VERSION = "bindready-v2";
+const VERSION = "bindready-v3";
 const FILES = ["./", "index.html", "style.css", "logic.js", "app.js", "favicon.svg", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png",
   "fonts/public-sans-latin-400-normal.woff2", "fonts/public-sans-latin-500-normal.woff2",

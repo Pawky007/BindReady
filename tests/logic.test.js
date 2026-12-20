@@ -109,15 +109,6 @@ test("html is escaped", () => {
   assert.doesNotMatch(e.bodyHtml, /<img|<script|<b>X/);
 });
 
-test("log: duplicates and Excel rows", () => {
-  const log = [{day: "2026-12-20", time: "10:00", name: "A", email: "a@x.com", ref: "P1", template: "New policy", templateId: "new", docs: ["DMV, x"]}];
-  assert.ok(BR.alreadyEmailed(log, "A@X.com", "new", "2026-12-20"));
-  assert.equal(BR.alreadyEmailed(log, "a@x.com", "reminder", "2026-12-20"), null);
-  assert.equal(BR.alreadyEmailed(log, "a@x.com", "new", "2026-12-21"), null);
-  const tsv = BR.logToTsv(log).split("\n");
-  assert.equal(tsv[1], "2026-12-20\t10:00\tA\ta@x.com\tP1\tNew policy\tDMV, x");
-});
-
 test("settings file is checked", () => {
   assert.throws(() => BR.validateSettings({foo: 1}), /isn't a BindReady/);
   const s = BR.validateSettings({app: "BindReady", codes: {reg: "Registration"}, cc: " a@x.com ", templates: [{name: "T", subject: "S", body: "B"}], sig: "never imported"});

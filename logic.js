@@ -346,19 +346,6 @@ function readPaste(text, codes, saved){
   return res;
 }
 
-/* ---------- log of emails opened ---------- */
-function logToTsv(entries){
-  const cell = v => { const s = String(v == null ? "" : v); return /[\t\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = ["Date", "Time", "Client", "Email", "Policy", "Template", "Documents requested"];
-  return [head].concat(entries.map(e => [e.day, e.time, e.name, e.email, e.ref, e.template, (e.docs||[]).join(", ")]))
-    .map(r => r.map(cell).join("\t")).join("\n");
-}
-function alreadyEmailed(log, email, templateId, day){
-  const want = splitEmails(email).filter(x => x.includes("@")).sort().join(",");
-  if (!want) return null;
-  return (log||[]).find(e => e.day === day && e.templateId === templateId && splitEmails(e.email).sort().join(",") === want) || null;
-}
-
 /* ---------- settings file ---------- */
 function cleanTemplates(list){
   if (!Array.isArray(list)) return null;
@@ -388,7 +375,7 @@ const api = {DEFAULT_CODES, DEFAULT_BODY, DEFAULT_TEMPLATES, OLD_DEFAULT_SUBJECT
   titleCase, escHtml, normalizeCodes, splitTopLevel, expandDocs, groupDocLines, fillTemplate, leftoverPlaceholders,
   hasDocumentsSlot, parseISODate, toISODate, addDays, formatDate, buildEmail, splitEmails, cleanEmails, emailProblems,
   parseExcelRows, parseExcelRow, headerField, detectHeader, mapRow, fitsSaved, classifyRow, readPaste,
-  logToTsv, alreadyEmailed, cleanTemplates, validateSettings};
+  cleanTemplates, validateSettings};
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 else root.BR = api;
 })(this);

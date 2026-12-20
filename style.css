@@ -232,15 +232,6 @@ button.chip:hover{border-color:var(--accent);background:var(--accent-soft)}
 .client.attn .cstate{color:var(--warn)}
 .client.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
 
-/* today's log */
-.log{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
-.log-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm);max-height:320px}
-.log-table{width:100%;border-collapse:collapse;font-size:.85rem}
-.log-table th{position:sticky;top:0;background:var(--sunk);text-align:left;font-weight:600;color:var(--muted);font-size:.78rem;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-.log-table td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-.log-table tr:last-child td{border-bottom:0}
-.log-table td:nth-child(1),.log-table td:nth-child(3),.log-table td:nth-child(4){font-family:var(--f-mono);font-size:.8rem;white-space:nowrap}
-
 /* first-visit setup */
 .setup{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);padding:0;width:min(440px,calc(100% - 32px))}
 .setup::backdrop{background:rgba(16,24,40,.5)}

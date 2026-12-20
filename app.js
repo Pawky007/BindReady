@@ -28,8 +28,8 @@ let sig = store.get("sig2", "");
 let cc = store.get("cc", "megainsurancenyc@gmail.com");
 let deadlineDays = store.get("deadlineDays", 3);
 let colMap = store.get("colMap", null);
-let log = (store.get("log", []) || []).filter(e => e && e.day && (today() - BR.parseISODate(e.day)) < 7*864e5);
-store.set("log", log);
+// Client details are never saved. Remove the log an earlier test version kept.
+store.del("log");
 
 /* ---------- clients ---------- */
 const blank = () => ({name:"", email:"", ref:"", type:"", docs:"", received:[], sentAt:null});
@@ -54,7 +54,6 @@ function evaluate(c){
   const to = BR.splitEmails(c.email).join(", ");
   const probs = BR.emailProblems(c.email);
   const unknown = e.docs.filter(d => !d.known).length;
-  const dup = BR.alreadyEmailed(log, c.email, t.id, dayKey());
   let msg = "";
   if (isExample) msg = "Example — paste a client first";
   else if (!sig.trim()) msg = "Add your signature in Settings";
@@ -65,8 +64,7 @@ function evaluate(c){
   else if (!e.pending.length) msg = "All documents received";
   else if (unknown) msg = unknown === 1 ? "1 code has no meaning" : unknown + " codes have no meaning";
   else if (e.leftovers.length) msg = "Fill in " + e.leftovers.join(", ");
-  else if (dup) msg = "Already emailed today";
-  return {e, to, probs, unknown, dup, msg};
+  return {e, to, probs, unknown, msg};
 }
 
 let current = {subject:"", body:"", html:"", to:"", gmailBare:"#", gmailPlain:"#", mailto:"#"};
@@ -113,8 +111,6 @@ function render(){
   $("emailWarn").hidden = !r.probs.length;
   $("emailWarn").textContent = r.probs.join(" ");
 
-  $("dupWarn").hidden = !r.dup;
-  if (r.dup) $("dupWarn").textContent = "You already opened a “" + tpl().name + "” email to " + r.to + " today at " + r.dup.time + ". Check it wasn't sent before sending again.";
 
   const pill = $("readyPill");
   pill.className = "pill " + (r.msg ? "warn" : "ok");
@@ -369,16 +365,11 @@ function copyRich(html){
   return ok;
 }
 
-/* ---------- opening the email + log ---------- */
+/* ---------- opening the email ---------- */
+// Only ticks the client in the current list. Nothing is saved: the next paste or a reload clears it.
 function recordOpened(){
-  const c = cur(), now = today();
   if (isExample || !current.to) return;
-  const time = now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-  c.sentAt = time;
-  log.push({day: dayKey(now), time, name: BR.titleCase(c.name), email: current.to, ref: c.ref, type: c.type,
-    template: tpl().name, templateId: tpl().id, docs: current.docs});
-  store.set("log", log);
-  drawLog();
+  cur().sentAt = today().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 }
 function onGmail(){
   const ok = copyRich(current.html);
@@ -397,25 +388,6 @@ document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click"
   if (k === "body"){ if (copyRich(current.html)) flash("Email copied with bold. Paste it into your email."); else copyText(current.body, "Email text"); }
   if (k === "to") copyText(current.to || "", "Client email");
 }));
-
-function drawLog(){
-  const rows = log.filter(e => e.day === dayKey());
-  $("logCount").textContent = String(rows.length);
-  $("logEmpty").hidden = !!rows.length;
-  $("logWrap").hidden = !rows.length;
-  $("logCopy").disabled = !rows.length;
-  $("logClear").disabled = !log.length;
-  const tb = $("logBody"); tb.textContent = "";
-  for (const e of rows.slice().reverse()){
-    const tr = document.createElement("tr");
-    for (const v of [e.time, e.name, e.email, e.ref, e.template, (e.docs||[]).join(", ")]){
-      const td = document.createElement("td"); td.textContent = v || "—"; tr.appendChild(td);
-    }
-    tb.appendChild(tr);
-  }
-}
-$("logCopy").addEventListener("click", () => copyText(BR.logToTsv(log.filter(e => e.day === dayKey())), "Today's list"));
-$("logClear").addEventListener("click", () => { log = []; store.set("log", log); clients.forEach(c => c.sentAt = null); drawLog(); render(); flash("Log cleared"); });
 
 /* ---------- share settings ---------- */
 $("exportBtn").addEventListener("click", () => {
@@ -524,7 +496,6 @@ document.addEventListener("keydown", e => {
 drawCodes();
 drawTemplatePickers();
 drawColInfo();
-drawLog();
 fillFields();
 render();
 maybeSetup();

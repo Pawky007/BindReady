@@ -116,7 +116,6 @@
         <div class="field"><label for="tplPick">Email type</label><select id="tplPick"></select></div>
         <div class="field"><label for="deadline">Reply by <span class="hint">for {deadline}</span></label><input id="deadline" type="date"></div>
       </div>
-      <p class="warn" id="dupWarn" hidden></p>
       <div class="mail">
         <div class="mrow"><span class="mlabel">To</span><span class="mval mono" id="oTo"></span></div>
         <div class="mrow"><span class="mlabel">Cc</span><span class="mval mono" id="oCc"></span></div>
@@ -134,29 +133,9 @@
         <button type="button" class="btn" data-copy="to">Copy client email</button>
         <button type="button" class="btn" id="nextAfter" hidden>Next client →</button>
       </div>
-      <p class="note">Gmail opens with To, Cc and Subject filled in, and the email is copied. Click in the message and press <b>Ctrl+V</b> to paste it with the bold. <b>Open in mail app</b> uses Outlook or your computer's mail app, as plain text. Nothing is sent until you press Send.</p>
+      <p class="note">Gmail opens with To, Cc and Subject filled in, and the email is copied. Click in the message and press <b>Ctrl+V</b> to paste it with the bold. <b>Open in mail app</b> uses Outlook or your computer's mail app, as plain text. Nothing is sent until you press Send. Client details are never saved: pasting the next client, or closing the page, clears them.</p>
     </section>
   </div>
-
-  <section class="card log" id="logCard" aria-labelledby="h-log">
-    <div class="card-head">
-      <div class="title-row">
-        <h2 id="h-log">Emailed today</h2>
-        <span class="tag" id="logCount">0</span>
-      </div>
-      <div class="row-btns">
-        <button type="button" class="ghost small" id="logCopy">Copy as Excel rows</button>
-        <button type="button" class="ghost small" id="logClear">Clear log</button>
-      </div>
-    </div>
-    <p class="note" id="logEmpty">Each email you open in Gmail or your mail app is listed here, so you can paste the list back into your sheet. It's kept in this browser only, for 7 days. Clear it when you're done.</p>
-    <div class="log-wrap" id="logWrap" hidden>
-      <table class="log-table">
-        <thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Email</th><th scope="col">Policy</th><th scope="col">Email type</th><th scope="col">Documents</th></tr></thead>
-        <tbody id="logBody"></tbody>
-      </table>
-    </div>
-  </section>
 
   <footer class="credit">Made by <b>Abrar Rejwan Prince</b></footer>
 </main>

@@ -1,0 +1,9 @@
+{
+  "name": "bindready",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Document request emails for policy binding.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,4 +1,11 @@
 /* Layout: app bar, then a two-pane workspace — client details on the left, a sticky mail-window preview on the right; settings live in a side drawer. */
+/* fonts are served from this site, so no visitor data goes to Google */
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/public-sans-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/public-sans-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/public-sans-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/public-sans-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
 :root{
   --bg:#f2f4f7; --surface:#ffffff; --sunk:#f8fafc; --ink:#101828; --ink-2:#344054; --muted:#667085;
   --line:#e4e7ec; --line-strong:#d0d5dd;
@@ -105,9 +112,9 @@ code{font-family:var(--f-mono);font-size:.85em;background:var(--accent-soft);col
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 label{font-size:.85rem;font-weight:600;color:var(--ink-2)}
 .hint{font-weight:400;color:var(--muted);margin-left:4px}
-input,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:10px 12px;width:100%;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.04);transition:border-color .15s, box-shadow .15s}
+input,textarea,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:10px 12px;width:100%;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.04);transition:border-color .15s, box-shadow .15s}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:.7}
-input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 textarea{resize:vertical}
 input.mono,textarea.mono{font-size:.9rem}
 .warn{font-size:.85rem;color:var(--warn);background:var(--warn-bg);border-radius:var(--r-sm);padding:8px 12px}
@@ -159,7 +166,8 @@ button:hover,.btn:hover{background:var(--sunk);border-color:var(--line-strong);c
 .drawer-foot{padding:12px 20px;border-top:1px solid var(--line);font-size:.82rem;color:var(--muted);background:var(--sunk)}
 .row-btns{display:flex;flex-wrap:wrap;gap:6px}
 .row-btns .ghost{border-color:var(--line-strong)}
-.code-head,.coderow{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:8px;align-items:center}
+.code-head,.coderow{display:grid;grid-template-columns:72px minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.code-head{padding-right:36px}
 .code-head{font-size:.75rem;color:var(--muted);font-weight:600}
 .code-list{display:flex;flex-direction:column;gap:8px}
 .coderow input{padding:8px 10px;font-size:.88rem}
@@ -182,3 +190,61 @@ button:hover,.btn:hover{background:var(--sunk);border-color:var(--line-strong);c
 @media (max-width:520px){ .mrow{gap:8px;padding:10px 12px} .mlabel{width:52px} .mval.mono{font-size:.84rem} }
 .form .card-head{flex-wrap:nowrap} .title-row{min-width:0;flex-wrap:wrap}
 #clearBtn{white-space:nowrap;flex:none}
+
+/* ---------- added in v2 ---------- */
+select{cursor:pointer;appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+input[aria-invalid="true"]{border-color:var(--warn);box-shadow:0 0 0 3px var(--warn-bg)}
+button:disabled,.btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+button:disabled:hover{background:inherit}
+kbd{font-family:var(--f-mono);font-size:.78em;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--surface);color:var(--ink-2)}
+.warn-text{color:var(--warn)}
+.row-btns.end{justify-content:flex-end}
+.file-btn{cursor:pointer}
+.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px}
+
+/* chips: click = received */
+.chip-wrap{display:inline-flex;align-items:stretch;gap:0}
+button.chip{box-shadow:none;cursor:pointer;line-height:1.5}
+button.chip:hover{border-color:var(--accent);background:var(--accent-soft)}
+.chip.received{background:var(--ok-bg);color:var(--ok);text-decoration:line-through;text-decoration-thickness:1px;border-color:transparent}
+.chip.received:hover{border-color:var(--ok);background:var(--ok-bg)}
+.chip.unknown:hover{background:var(--warn-bg)}
+.chip-wrap .chip.unknown{border-top-right-radius:0;border-bottom-right-radius:0}
+.chip-add{font-family:var(--f-mono);font-size:.74rem;font-weight:600;padding:3px 8px;border-radius:0 6px 6px 0;border:1px solid var(--warn);border-left:0;background:var(--warn);color:var(--surface);box-shadow:none}
+.chip-add:hover{background:var(--warn);color:var(--surface);filter:brightness(1.1)}
+
+/* email type + reply-by */
+.compose-opts{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+@media (max-width:520px){.compose-opts,.two{grid-template-columns:minmax(0,1fr)}}
+
+/* batch list */
+.batch{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.client-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;max-height:232px;overflow:auto}
+.client{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:10px;row-gap:1px;text-align:left;justify-content:stretch;align-items:center;padding:8px 12px;font-weight:500;box-shadow:none;background:var(--sunk);border-color:var(--line)}
+.client .dot{grid-row:1 / span 3;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.client.ready .dot{background:var(--accent)}
+.client.attn .dot{background:var(--warn)}
+.client.sent .dot{background:var(--ok)}
+.client .cname{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.client .cmail{font-size:.78rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.client .cstate{font-size:.78rem;color:var(--ink-2)}
+.client.sent .cstate{color:var(--ok)}
+.client.attn .cstate{color:var(--warn)}
+.client.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+
+/* today's log */
+.log{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.log-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm);max-height:320px}
+.log-table{width:100%;border-collapse:collapse;font-size:.85rem}
+.log-table th{position:sticky;top:0;background:var(--sunk);text-align:left;font-weight:600;color:var(--muted);font-size:.78rem;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.log-table td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.log-table tr:last-child td{border-bottom:0}
+.log-table td:nth-child(1),.log-table td:nth-child(3),.log-table td:nth-child(4){font-family:var(--f-mono);font-size:.8rem;white-space:nowrap}
+
+/* first-visit setup */
+.setup{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);padding:0;width:min(440px,calc(100% - 32px))}
+.setup::backdrop{background:rgba(16,24,40,.5)}
+.setup form{padding:22px;display:flex;flex-direction:column;gap:14px}
+.setup h2{font-size:1.15rem}
+.mbody span[style]{color:var(--muted)!important}   /* client tips: readable in dark mode too (the email itself keeps its grey) */
+@media (max-width:640px){ .guide-tip{display:none} }   /* keyboard shortcuts mean nothing on a phone */

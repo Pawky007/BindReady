@@ -55,7 +55,7 @@ function evaluate(c){
   const probs = BR.emailProblems(c.email);
   const unknown = e.docs.filter(d => !d.known).length;
   let msg = "";
-  if (isExample) msg = "Example — paste a client first";
+  if (isExample) msg = "This is an example. Paste a client's row to start.";
   else if (!sig.trim()) msg = "Add your signature in Settings";
   else if (!to) msg = "Add the client's email";
   else if (probs.length) msg = "Check the client's email";
@@ -90,7 +90,7 @@ function render(){
     b.className = "chip" + (d.known ? "" : " unknown") + (got ? " received" : "");
     b.setAttribute("aria-pressed", String(got));
     b.title = got ? "Received. Click to ask for it again." : "Click when the client has sent this";
-    b.textContent = (got ? "✓ " : "") + (d.known ? d.code : d.item) + (d.known && d.who ? " · " + d.who : "");
+    b.textContent = (got ? "✓ " : "") + (d.known ? d.code : d.written) + (d.who ? " (" + d.who + ")" : "");
     b.addEventListener("click", () => {
       const s = new Set(cur().received);
       s.has(d.key) ? s.delete(d.key) : s.add(d.key);
@@ -112,9 +112,16 @@ function render(){
   $("emailWarn").textContent = r.probs.join(" ");
 
 
-  const pill = $("readyPill");
-  pill.className = "pill " + (r.msg ? "warn" : "ok");
-  pill.textContent = r.msg || "Ready to send";
+  const reason = $("readyPill");
+  reason.className = "reason " + (isExample ? "example" : r.msg ? "bad" : "ok");
+  reason.textContent = r.msg || "Ready to send";
+  const stamp = $("stamp"), state = isExample ? "example" : r.msg ? "bad" : "ok";
+  if (stamp.dataset.state !== state){
+    stamp.textContent = {example: "Example", bad: "Not ready", ok: "Ready to send"}[state];
+    stamp.className = "stamp " + state;
+    if (stamp.dataset.state){ void stamp.offsetWidth; stamp.classList.add("stamped"); }   // stamps down when the state changes
+    stamp.dataset.state = state;
+  }
 
   const url = params => "https://mail.google.com/mail/?" + new URLSearchParams(params).toString().replace(/\+/g,"%20");
   const ccv = cc.trim();
@@ -147,10 +154,11 @@ function renderList(){
     b.className = "client" + (i === idx ? " active" : "") + (c.sentAt ? " sent" : r.msg ? " attn" : " ready");
     if (i === idx) b.setAttribute("aria-current", "true");
     const state = c.sentAt ? "Emailed " + c.sentAt : (r.msg || "Ready");
-    b.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="cname"></span><span class="cmail mono"></span><span class="cstate"></span>';
-    b.querySelector(".cname").textContent = (i + 1) + ". " + (BR.titleCase(c.name) || "No name");
-    b.querySelector(".cmail").textContent = c.email || "no email";
-    b.querySelector(".cstate").textContent = state;
+    b.innerHTML = '<span class="cnum"></span><span class="cname"></span><span class="cmail mono"></span><span class="cstate"><span class="dot" aria-hidden="true"></span><span class="ctext"></span></span>';
+    b.querySelector(".cnum").textContent = String(i + 1);
+    b.querySelector(".cname").textContent = BR.titleCase(c.name) || "No name";
+    b.querySelector(".cmail").textContent = c.email || "No email";
+    b.querySelector(".ctext").textContent = state;
     b.addEventListener("click", () => select(i));
     li.appendChild(b); ul.appendChild(li);
   });

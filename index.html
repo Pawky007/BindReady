@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="BindReady builds the email asking a client for the documents needed to bind their insurance policy.">
-<meta name="theme-color" content="#1f4bb8">
+<meta name="theme-color" content="#11603f">
 <title>BindReady</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="fonts/public-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/libre-franklin-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>try{var t=JSON.parse(localStorage.getItem("bde:theme")||'"auto"');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -51,7 +51,7 @@
       <li><span class="num">2</span><span><b>Press Ctrl+V</b> on this page</span></li>
       <li><span class="num">3</span><span><b>Open in Gmail</b>, press Ctrl+V, then Send</span></li>
     </ol>
-    <p class="guide-tip">Shortcuts: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> open in Gmail · <kbd>Alt</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> next or previous client · <kbd>Alt</kbd>+<kbd>N</kbd> new client</p>
+    <p class="guide-tip"><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> open in Gmail</span><span><kbd>Alt</kbd>+<kbd>↓</kbd> or <kbd>↑</kbd> next or previous client</span><span><kbd>Alt</kbd>+<kbd>N</kbd> new client</span></p>
     <button type="button" class="icon-btn guide-close" id="guideHide" aria-label="Hide these steps" title="Hide"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
   </section>
 
@@ -59,13 +59,14 @@
     <div class="card-head">
       <div class="title-row">
         <h2 id="h-batch">Clients from your paste</h2>
-        <span class="tag" id="batchCount"></span>
+        <span class="count" id="batchCount"></span>
       </div>
       <div class="row-btns">
-        <button type="button" class="ghost small" id="prevBtn" aria-label="Previous client">← Previous</button>
-        <button type="button" class="ghost small" id="nextBtn" aria-label="Next client">Next →</button>
+        <button type="button" class="ghost small" id="prevBtn">Previous client</button>
+        <button type="button" class="ghost small" id="nextBtn">Next client</button>
       </div>
     </div>
+    <div class="ledger-head" aria-hidden="true"><span>#</span><span>Client</span><span>Email</span><span>Status</span></div>
     <ul class="client-list" id="clientList"></ul>
   </section>
 
@@ -108,22 +109,23 @@
     </section>
 
     <section class="card compose" aria-labelledby="h-mail">
-      <div class="card-head">
-        <h2 id="h-mail">Email preview</h2>
-        <span class="pill" id="readyPill"></span>
-      </div>
+      <h2 id="h-mail" class="sr-only">Email preview</h2>
       <div class="compose-opts">
         <div class="field"><label for="tplPick">Email type</label><select id="tplPick"></select></div>
         <div class="field"><label for="deadline">Reply by <span class="hint">for {deadline}</span></label><input id="deadline" type="date"></div>
       </div>
       <div class="mail">
+        <div class="stamp" id="stamp" aria-hidden="true"></div>
+        <div class="mail-head">
         <div class="mrow"><span class="mlabel">To</span><span class="mval mono" id="oTo"></span></div>
         <div class="mrow"><span class="mlabel">Cc</span><span class="mval mono" id="oCc"></span></div>
         <div class="mrow"><span class="mlabel">Subject</span><span class="mval subj" id="oSubj"></span>
           <button type="button" class="icon-btn" data-copy="subject" aria-label="Copy subject" title="Copy subject"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9" height="10" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-6A1.5 1.5 0 0 0 4 4.5v8A1.5 1.5 0 0 0 5.5 14H7"/></svg></button>
         </div>
+        </div>
         <div class="mbody" id="oBody"></div>
       </div>
+      <p class="reason" id="readyPill" role="status"></p>
       <div class="actions">
         <a class="btn primary" id="gmailBtn" href="#" target="_blank" rel="noopener">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10l14-6-5 13-2.5-5.5z M9.5 11.5L17 4"/></svg>Open in Gmail
@@ -131,13 +133,13 @@
         <a class="btn" id="mailtoBtn" href="#">Open in mail app</a>
         <button type="button" class="btn" data-copy="body">Copy email text</button>
         <button type="button" class="btn" data-copy="to">Copy client email</button>
-        <button type="button" class="btn" id="nextAfter" hidden>Next client →</button>
+        <button type="button" class="btn" id="nextAfter" hidden>Next client</button>
       </div>
-      <p class="note">Gmail opens with To, Cc and Subject filled in, and the email is copied. Click in the message and press <b>Ctrl+V</b> to paste it with the bold. <b>Open in mail app</b> uses Outlook or your computer's mail app, as plain text. Nothing is sent until you press Send. Client details are never saved: pasting the next client, or closing the page, clears them.</p>
+      <p class="note">Gmail opens with To, Cc and Subject filled in and the email copied. Click in the message and press <b>Ctrl+V</b>. Nothing is sent until you press Send.</p>
     </section>
   </div>
 
-  <footer class="credit">Made by <b>Abrar Rejwan Prince</b></footer>
+  <footer class="credit"><span>Client details are never saved. Pasting the next client or closing the page clears them.</span><span>Made by <b>Abrar Rejwan Prince</b></span></footer>
 </main>
 
 <div class="scrim" id="scrim" hidden></div>

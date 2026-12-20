@@ -106,15 +106,19 @@ function expandDocs(raw, codesIn){
     const m = item.match(/^(.+?)\s*(?:\(([^)]*)\))?\s*$/);
     const written = m ? m[1].trim() : item;
     const code = written.toUpperCase();
-    const who = m && m[2] ? titleCase(m[2].replace(/\s*\/\s*/g, " / ")) : "";
     const known = has(codes, code);
     const base = known ? codes[code].name : written;
     const note = known ? codes[code].note : "";
-    const label = base + (who ? " – " + who : "");
-    const key = label.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({code, who, base, note, label, key, known, item});
+    // "DL (OWNER/DRIVER)" or "DL (John, Mary)" means one licence for each person.
+    const people = m && m[2] ? m[2].split(/\s*(?:\/|,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean) : [];
+    for (const p of (people.length ? people : [""])){
+      const who = p ? titleCase(p) : "";
+      const label = base + (who ? " – " + who : "");
+      const key = label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({code, who, base, note, label, key, known, item, written});
+    }
   }
   return out;
 }

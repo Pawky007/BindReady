@@ -5,9 +5,11 @@ const BR = require("../logic.js");
 const C = BR.DEFAULT_CODES;
 const labels = s => BR.expandDocs(s, C).map(d => d.label);
 
-test("brackets keep slashes and commas together", () => {
-  assert.deepEqual(labels("DL (OWNER/DRIVER)"), ["Driver's License – Owner / Driver"]);
-  assert.deepEqual(labels("DL (John, Mary)"), ["Driver's License – John, Mary"]);
+test("brackets: one document for each person named", () => {
+  assert.deepEqual(labels("DL (OWNER/DRIVER)"), ["Driver's License – Owner", "Driver's License – Driver"]);
+  assert.deepEqual(labels("DL (John, Mary)"), ["Driver's License – John", "Driver's License – Mary"]);
+  const e = BR.buildEmail({name: "jane mcdonald", docs: "TITLE, DL (OWNER/DRIVER)"}, C);
+  assert.deepEqual(e.lines.map(l => l.text), ["Driver's License for Jane McDonald", "Vehicle Title", "Driver's License for your driver"]);
   assert.deepEqual(labels("DMV, REG/TITLE\nTLC (DRIVER)"),
     ["DMV Abstract (Driving Record)", "Vehicle Registration", "Vehicle Title", "TLC License – Driver"]);
 });

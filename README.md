@@ -28,7 +28,7 @@ Copy a row from the Excel sheet (or many rows with the header row), press **Ctrl
 | `logic.js` | Reading Excel rows and building the emails (no page code, so it can be tested) |
 | `app.js` | The page: buttons, settings, client list |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline use and installing as an app |
-| `fonts/` | Public Sans and IBM Plex Mono (SIL Open Font License), served from this site |
+| `fonts/` | Libre Franklin and IBM Plex Mono (SIL Open Font License), served from this site |
 | `tests/` | Tests for `logic.js` |
 
 ## Changing the defaults

@@ -11,8 +11,7 @@ Copy a row from the Excel sheet (or many rows with the header row), press **Ctrl
 - **Email types.** New policy, Reminder, Renewal, Endorsement and a Bangla version, all editable under Settings. You can add your own.
 - **Reminders ask only for what's missing.** Click a document when the client has sent it, and it's left out of the next email.
 - **Tips for the client.** Each document code can have a short tip ("Front and back, not expired") that appears under it in the email.
-- **Checks before sending.** It warns about email typos, codes with no meaning, a missing signature, an email text without `{documents}`, unfilled placeholders, the example client, and an email already opened for that client today.
-- **Today's log.** Every email you open is listed, with a button to copy the list as Excel rows for your sheet.
+- **Checks before sending.** It warns about email typos, codes with no meaning, a missing signature, an email text without `{documents}`, unfilled placeholders and the example client.
 - **Share settings.** Save your codes, wording and CC to a file and send it to a coworker. Signatures are never in the file.
 - **Other niceties.** Open in Outlook or another mail app, light and dark mode, keyboard shortcuts (Ctrl+Enter open in Gmail, Alt+↓/↑ next/previous client, Alt+N new client), works offline and can be installed as an app.
 
@@ -27,7 +26,7 @@ Copy a row from the Excel sheet (or many rows with the header row), press **Ctrl
 | `index.html` | The page |
 | `style.css` | Colours and layout |
 | `logic.js` | Reading Excel rows and building the emails (no page code, so it can be tested) |
-| `app.js` | The page: buttons, settings, list, log |
+| `app.js` | The page: buttons, settings, client list |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline use and installing as an app |
 | `fonts/` | Public Sans and IBM Plex Mono (SIL Open Font License), served from this site |
 | `tests/` | Tests for `logic.js` |
@@ -46,7 +45,7 @@ With Node.js 18 or newer: `npm test`
 
 ## Privacy
 
-Nothing typed into the page is sent anywhere or saved online. Fonts are served from this site, not Google. Client details stay on the page until you click Open in Gmail or Open in mail app. The only client details kept in the browser are in **Emailed today** (kept for 7 days); use **Clear log** to remove them.
+BindReady never saves client details, in the browser or online. They stay on the page only until the next paste, New client, or closing the page. The only things saved in the browser are your own settings: signature, CC, wording, document codes and the Excel column names. Fonts are served from this site, not Google, so nothing is sent anywhere until you open the email in Gmail or your mail app.
 
 ## Credit
 

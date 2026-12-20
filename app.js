@@ -1,271 +1,349 @@
-// ---------- LOGIC START ----------
-const DEFAULT_CODES = {
-  "REG":   "Vehicle Registration",
-  "DDC":   "Defensive Driving Course (DDC)",
-  "DMV":   "DMV Abstract (Driving Record)",
-  "TITLE": "Vehicle Title",
-  "DL":    "Driver's License",
-  "TLC":   "TLC License"
-};
-const TYPO_DOMAINS = {"gmai.com":"gmail.com","gmial.com":"gmail.com","gmal.com":"gmail.com","gamil.com":"gmail.com","gmail.co":"gmail.com","gnail.com":"gmail.com","gmail.con":"gmail.com","yaho.com":"yahoo.com","yahooo.com":"yahoo.com","hotmal.com":"hotmail.com","hotmial.com":"hotmail.com","outlok.com":"outlook.com","iclod.com":"icloud.com"};
-const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
-
-function titleCase(s){ return String(s||"").trim().toLowerCase().replace(/\s+/g," ").replace(/(^|[\s\-'(])([a-z])/g,(m,a,b)=>a+b.toUpperCase()); }
-
-function expandDocs(raw, codes){
-  const items = String(raw||"").split(/[,\n;\/]+/).map(s=>s.trim()).filter(Boolean);
-  const out = [], seen = new Set();
-  for (const item of items){
-    const m = item.match(/^(.+?)\s*(?:\(([^)]*)\))?\s*$/);
-    const written = m ? m[1].trim() : item;
-    const code = written.toUpperCase();
-    const who = m && m[2] ? titleCase(m[2]) : "";
-    const known = Object.prototype.hasOwnProperty.call(codes, code);
-    const base = known ? codes[code] : written;
-    const label = base + (who ? " – " + who : "");
-    if (seen.has(label.toLowerCase())) continue;
-    seen.add(label.toLowerCase());
-    out.push({code, who, base, label, known, item});
-  }
-  return out;
-}
-
-function splitEmails(raw){ return String(raw||"").split(/[;,\s]+/).map(s=>s.replace(/^<|>$/g,"").trim().toLowerCase()).filter(Boolean); }
-function emailProblems(raw){
-  const probs = [];
-  for (const a of splitEmails(raw)){
-    if (!EMAIL_RE.test(a)) { probs.push(a + " is not a valid email address."); continue; }
-    const d = a.split("@")[1];
-    if (TYPO_DOMAINS[d]) probs.push(a + " looks like a typo. Did you mean @" + TYPO_DOMAINS[d] + "?");
-  }
-  return probs;
-}
-
-// Default email wording. {name}, {policy}, {documents} and {signature} are filled in.
-const DEFAULT_SUBJECT = "Require Documents For {policy}";
-const DEFAULT_BODY = [
-  "Dear {name},",
-  "",
-  "Please provide the following documents:",
-  "",
-  "{documents}",
-  "",
-  "Please reply to this email with clear photos or scans of the documents above.",
-  "",
-  "If you have any questions, just reply to this email or give us a call.",
-  "",
-  "Best Regards,",
-  "{signature}"
-].join("\n");
-
-function fillTemplate(t, vals){
-  return String(t == null ? "" : t).replace(/\{\s*(\w+)\s*\}/g, (m, k) => {
-    k = k.toLowerCase();
-    return Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : m;
-  });
-}
-
-// One line per person: "TLC License, Vehicle Registration for Fokrul Islam" / "TLC License for your driver".
-// (OWNER) means the client. Documents with no person go on their own line.
-function groupDocLines(docs, clientName){
-  const groups = new Map();
-  for (const d of docs){
-    const key = d.who.toLowerCase();
-    if (!groups.has(key)) groups.set(key, {who: d.who, items: []});
-    const g = groups.get(key);
-    if (!g.items.some(x => x.toLowerCase() === d.base.toLowerCase())) g.items.push(d.base);
-  }
-  const keys = [...groups.keys()].sort((a, b) => (b === "owner") - (a === "owner"));   // owner first, others keep their order
-  return keys.map(k => {
-    const g = groups.get(k);
-    let who = "";
-    if (k === "owner") who = " for " + (clientName || "you");
-    else if (/driver/.test(k)) who = " for your " + k;
-    else if (k) who = " for " + g.who;
-    return g.items.join(", ") + who;
-  });
-}
-
-function escHtml(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
-
-function buildEmail(f, codes){
-  const docs = expandDocs(f.docs, codes);
-  const policy = String(f.ref||"").trim();
-  const name = titleCase(f.name);
-  const lines = docs.length ? groupDocLines(docs, name) : ["(add the required documents)"];
-  const TOKEN = "\u0000DOCS\u0000";
-  const vals = { name: name || "Customer", policy, ref: policy, documents: TOKEN, signature: String(f.sig||"").trim() };
-
-  let subject = fillTemplate(f.subjectTpl == null ? DEFAULT_SUBJECT : f.subjectTpl, Object.assign({}, vals, {documents: lines.join(", ")}))
-    .replace(/\s+/g, " ").trim();
-  if (!policy) subject = subject.replace(/\s+(for|-|–|:|#)$/i, "").trim();   // no dangling "For" when the policy number is empty
-
-  const filled = fillTemplate(f.bodyTpl == null ? DEFAULT_BODY : f.bodyTpl, vals).replace(/\n{3,}/g, "\n\n").trim();
-  const parts = filled.split(TOKEN);
-  const body = parts.join(lines.join("\n"));
-  const docsHtml = lines.map(l => "<b>" + escHtml(l) + "</b>").join("<br>");
-  const bodyHtml = parts.map(p => escHtml(p).replace(/\n/g, "<br>")).join(docsHtml);
-  return { subject, body, bodyHtml, lines, docs };
-}
-
-// Parse the first row of tab-separated text copied from Excel (handles quoted multi-line cells).
-function parseExcelRow(text){
-  const s = String(text||"").replace(/\r\n?/g,"\n");
-  const cells = []; let i = 0, cur = "";
-  while (i <= s.length){
-    if (s[i] === '"' && cur === ""){
-      i++;
-      while (i < s.length){
-        if (s[i] === '"' && s[i+1] === '"'){ cur += '"'; i += 2; }
-        else if (s[i] === '"'){ i++; break; }
-        else cur += s[i++];
-      }
-      while (i < s.length && s[i] !== "\t" && s[i] !== "\n") cur += s[i++];
-    } else {
-      while (i < s.length && s[i] !== "\t" && s[i] !== "\n") cur += s[i++];
-    }
-    cells.push(cur.trim()); cur = "";
-    if (i >= s.length || s[i] === "\n") break;
-    i++;
-  }
-  return cells;
-}
-
-function classifyRow(cells, codes){
-  const r = {name:"", email:"", type:"", ref:"", docs:""};
-  const codeList = Object.keys(codes).map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
-  const docRe = codeList.length ? new RegExp("(^|[^A-Z])(" + codeList.join("|") + ")([^A-Z]|$)", "i") : null;
-  const text = [];
-  for (const c of cells){
-    if (!c) continue;
-    const firstEmail = splitEmails(c).find(x=>x.includes("@"));
-    if (!r.email && firstEmail && /@/.test(c) && !/\s{2,}/.test(c)) { r.email = splitEmails(c).filter(x=>x.includes("@")).join(", "); continue; }
-    if (/^\d+(\.0)?$/.test(c)) continue;                                  // serial number
-    if (/^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(c)) continue;          // date
-    if (/\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]\d{4}/.test(c) && !/[a-z]{3,}/i.test(c.replace(/ext/i,""))) continue; // phone
-    if (!r.ref && /^[A-Z]{2,6}[-\s]?\d{4,}[A-Z0-9-]*(\s*\(.*\))?$/i.test(c)) { r.ref = c; continue; }
-    if (!r.docs && docRe && docRe.test(c.toUpperCase())) { r.docs = c; continue; }
-    text.push(c);
-  }
-  if (text[0]) r.name = text[0];
-  if (text[1]) r.type = text[1];
-  return r;
-}
-// ---------- LOGIC END ----------
-
+/* BindReady page code. The email and Excel logic lives in logic.js (window.BR). */
+"use strict";
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d){ try { const v = localStorage.getItem("bde:"+k); return v === null ? d : JSON.parse(v); } catch(e){ return d; } },
-  set(k, v){ try { localStorage.setItem("bde:"+k, JSON.stringify(v)); } catch(e){} }
+  set(k, v){ try { localStorage.setItem("bde:"+k, JSON.stringify(v)); } catch(e){} },
+  has(k){ try { return localStorage.getItem("bde:"+k) !== null; } catch(e){ return false; } },
+  del(k){ try { localStorage.removeItem("bde:"+k); } catch(e){} }
 };
+const today = () => new Date();
+const dayKey = d => BR.toISODate(d || today());
 
-/* ---------- saved settings ---------- */
-let codes = Object.assign({}, store.get("codes", DEFAULT_CODES));
-$("cc").value = store.get("cc", "megainsurancenyc@gmail.com");
-$("sig").value = store.get("sig2", "ABRAR");
-$("tSubj").value = store.get("tSubj", DEFAULT_SUBJECT);
-$("tBody").value = store.get("tBody", DEFAULT_BODY);
+/* ---------- saved settings (with upgrade from the first version) ---------- */
+let codes = BR.normalizeCodes(store.get("codes2", null) || store.get("codes", BR.DEFAULT_CODES));
+if (!Object.keys(codes).length && !store.has("codes2")) codes = BR.normalizeCodes(BR.DEFAULT_CODES);
 
-/* ---------- example client (cleared by New client or any edit) ---------- */
-$("name").value = "John Smith";
-$("email").value = "client@example.com";
-$("ref").value = "FPT000000";
-$("docs").value = "DMV, REG, TITLE\nTLC (DRIVER)";
-function hideExample(){ $("exampleTag").hidden = true; }
+let templates = BR.cleanTemplates(store.get("templates", null));
+if (!templates){
+  templates = BR.DEFAULT_TEMPLATES.map(t => Object.assign({}, t));
+  const oldS = store.get("tSubj", null), oldB = store.get("tBody", null);   // wording edited in the first version
+  if (oldS !== null && oldS !== BR.OLD_DEFAULT_SUBJECT) templates[0].subject = oldS;
+  if (oldB !== null) templates[0].body = oldB;
+}
+let activeTpl = store.get("activeTpl", templates[0].id);
+if (!templates.some(t => t.id === activeTpl)) activeTpl = templates[0].id;
 
-let current = {subject:"", body:"", html:"", to:""};
+let sig = store.get("sig2", "");
+let cc = store.get("cc", "megainsurancenyc@gmail.com");
+let deadlineDays = store.get("deadlineDays", 3);
+let colMap = store.get("colMap", null);
+let log = (store.get("log", []) || []).filter(e => e && e.day && (today() - BR.parseISODate(e.day)) < 7*864e5);
+store.set("log", log);
 
-/* ---------- render the email ---------- */
+/* ---------- clients ---------- */
+const blank = () => ({name:"", email:"", ref:"", type:"", docs:"", received:[], sentAt:null});
+let clients = [Object.assign(blank(), {name:"John Smith", email:"client@example.com", ref:"FPT000000", docs:"DMV, REG, TITLE\nTLC (DRIVER)"})];
+let idx = 0, isExample = true;
+let deadline = BR.toISODate(BR.addDays(today(), deadlineDays));
+const cur = () => clients[idx];
+const tpl = () => templates.find(t => t.id === activeTpl) || templates[0];
+
+function fillFields(){
+  const c = cur();
+  ["name","email","ref","type","docs"].forEach(k => $(k).value = c[k] || "");
+  $("exampleTag").hidden = !isExample;
+}
+function leaveExample(){ if (isExample){ isExample = false; $("exampleTag").hidden = true; } }
+
+/* ---------- checking one client ---------- */
+function evaluate(c){
+  const t = tpl();
+  const e = BR.buildEmail({name:c.name, ref:c.ref, type:c.type, docs:c.docs, received:c.received, sig,
+    subjectTpl:t.subject, bodyTpl:t.body, deadline, today: today(), lang: t.lang}, codes);
+  const to = BR.splitEmails(c.email).join(", ");
+  const probs = BR.emailProblems(c.email);
+  const unknown = e.docs.filter(d => !d.known).length;
+  const dup = BR.alreadyEmailed(log, c.email, t.id, dayKey());
+  let msg = "";
+  if (isExample) msg = "Example — paste a client first";
+  else if (!sig.trim()) msg = "Add your signature in Settings";
+  else if (!to) msg = "Add the client's email";
+  else if (probs.length) msg = "Check the client's email";
+  else if (!e.docs.length) msg = "Add the documents";
+  else if (!e.hasDocsSlot) msg = "Email text has no {documents}";
+  else if (!e.pending.length) msg = "All documents received";
+  else if (unknown) msg = unknown === 1 ? "1 code has no meaning" : unknown + " codes have no meaning";
+  else if (e.leftovers.length) msg = "Fill in " + e.leftovers.join(", ");
+  else if (dup) msg = "Already emailed today";
+  return {e, to, probs, unknown, dup, msg};
+}
+
+let current = {subject:"", body:"", html:"", to:"", gmailBare:"#", gmailPlain:"#", mailto:"#"};
+
+/* ---------- render ---------- */
 function render(){
-  const f = {name:$("name").value, ref:$("ref").value, docs:$("docs").value, sig:$("sig").value,
-             subjectTpl:$("tSubj").value, bodyTpl:$("tBody").value};
-  const e = buildEmail(f, codes);
-  const to = splitEmails($("email").value).join(", ");
-  const cc = $("cc").value.trim();
-  current = {subject:e.subject, body:e.body, html:e.bodyHtml, to};
+  const c = cur();
+  const r = evaluate(c), e = r.e;
+  current = {subject:e.subject, body:e.body, html:e.bodyHtml, to:r.to, docs:e.pending.map(d => d.label)};
 
-  $("oTo").textContent = to;
-  $("oCc").textContent = cc;
+  $("oTo").textContent = r.to;
+  $("oCc").textContent = cc.trim();
   $("oSubj").textContent = e.subject;
   $("oBody").innerHTML = e.bodyHtml;   // bodyHtml is built from escaped text
 
+  // document chips: click = received
   const chips = $("chips"); chips.textContent = "";
-  let unknown = 0;
+  const rec = new Set(c.received);
   for (const d of e.docs){
-    if (d.known){
-      const s = document.createElement("span"); s.className = "chip"; s.textContent = d.code + (d.who ? " · " + d.who : "");
-      chips.appendChild(s);
-    } else {
-      unknown++;
-      const b = document.createElement("button"); b.type = "button"; b.className = "chip unknown";
-      b.textContent = d.code + " — add meaning"; b.title = "Say what " + d.code + " means";
-      b.addEventListener("click", ()=>addCodeRow(d.code, "", true));
-      chips.appendChild(b);
+    const wrap = document.createElement("span"); wrap.className = "chip-wrap";
+    const b = document.createElement("button"); b.type = "button";
+    const got = rec.has(d.key);
+    b.className = "chip" + (d.known ? "" : " unknown") + (got ? " received" : "");
+    b.setAttribute("aria-pressed", String(got));
+    b.title = got ? "Received. Click to ask for it again." : "Click when the client has sent this";
+    b.textContent = (got ? "✓ " : "") + (d.known ? d.code : d.item) + (d.known && d.who ? " · " + d.who : "");
+    b.addEventListener("click", () => {
+      const s = new Set(cur().received);
+      s.has(d.key) ? s.delete(d.key) : s.add(d.key);
+      cur().received = [...s]; leaveExample(); render();
+    });
+    wrap.appendChild(b);
+    if (!d.known){
+      const add = document.createElement("button"); add.type = "button"; add.className = "chip-add";
+      add.textContent = "+ meaning"; add.title = "Say what " + d.code + " means";
+      add.addEventListener("click", () => addCodeRow(d.code, "", "", true));
+      wrap.appendChild(add);
     }
+    chips.appendChild(wrap);
   }
-  $("unknownNote").hidden = !unknown;
+  $("chipNote").hidden = !e.docs.length;
+  $("unknownNote").hidden = !r.unknown;
 
-  const probs = emailProblems($("email").value);
-  $("emailWarn").hidden = !probs.length;
-  $("emailWarn").textContent = probs.join(" ");
+  $("emailWarn").hidden = !r.probs.length;
+  $("emailWarn").textContent = r.probs.join(" ");
 
-  // readiness
+  $("dupWarn").hidden = !r.dup;
+  if (r.dup) $("dupWarn").textContent = "You already opened a “" + tpl().name + "” email to " + r.to + " today at " + r.dup.time + ". Check it wasn't sent before sending again.";
+
   const pill = $("readyPill");
-  let msg = "";
-  if (!to) msg = "Add the client's email";
-  else if (probs.length) msg = "Check the client's email";
-  else if (!e.docs.length) msg = "Add the documents";
-  else if (unknown) msg = unknown === 1 ? "1 code has no meaning" : unknown + " codes have no meaning";
-  pill.className = "pill " + (msg ? "warn" : "ok");
-  pill.textContent = msg || "Ready to send";
+  pill.className = "pill " + (r.msg ? "warn" : "ok");
+  pill.textContent = r.msg || "Ready to send";
 
   const url = params => "https://mail.google.com/mail/?" + new URLSearchParams(params).toString().replace(/\+/g,"%20");
-  current.gmailBare = url({view:"cm", fs:"1", to, cc, su:e.subject});                 // body pasted with Ctrl+V (keeps bold)
-  current.gmailPlain = url({view:"cm", fs:"1", to, cc, su:e.subject, body:e.body});    // fallback: plain text, no bold
+  const ccv = cc.trim();
+  current.gmailBare = url({view:"cm", fs:"1", to:r.to, cc:ccv, su:e.subject});                 // body pasted with Ctrl+V (keeps bold)
+  current.gmailPlain = url({view:"cm", fs:"1", to:r.to, cc:ccv, su:e.subject, body:e.body});    // fallback: plain text, no bold
+  const q = [];
+  if (ccv) q.push("cc=" + encodeURIComponent(ccv));
+  q.push("subject=" + encodeURIComponent(e.subject), "body=" + encodeURIComponent(e.body.replace(/\n/g, "\r\n")));
+  current.mailto = "mailto:" + r.to.split(", ").map(encodeURIComponent).join(",") + "?" + q.join("&");
   $("gmailBtn").href = current.gmailBare;
+  $("mailtoBtn").href = current.mailto;
+
+  $("nextAfter").hidden = !(clients.length > 1 && c.sentAt && idx < clients.length - 1);
+  renderList();
 }
+
+function renderList(){
+  const many = clients.length > 1;
+  $("batch").hidden = !many;
+  if (!many) return;
+  const sent = clients.filter(c => c.sentAt).length;
+  $("batchCount").textContent = sent + " of " + clients.length + " emailed";
+  $("prevBtn").disabled = idx === 0;
+  $("nextBtn").disabled = idx === clients.length - 1;
+  const ul = $("clientList"); ul.textContent = "";
+  clients.forEach((c, i) => {
+    const r = evaluate(c);
+    const li = document.createElement("li");
+    const b = document.createElement("button"); b.type = "button";
+    b.className = "client" + (i === idx ? " active" : "") + (c.sentAt ? " sent" : r.msg ? " attn" : " ready");
+    if (i === idx) b.setAttribute("aria-current", "true");
+    const state = c.sentAt ? "Emailed " + c.sentAt : (r.msg || "Ready");
+    b.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="cname"></span><span class="cmail mono"></span><span class="cstate"></span>';
+    b.querySelector(".cname").textContent = (i + 1) + ". " + (BR.titleCase(c.name) || "No name");
+    b.querySelector(".cmail").textContent = c.email || "no email";
+    b.querySelector(".cstate").textContent = state;
+    b.addEventListener("click", () => select(i));
+    li.appendChild(b); ul.appendChild(li);
+  });
+  const active = ul.querySelector(".active");
+  if (active && active.scrollIntoView) active.scrollIntoView({block:"nearest"});
+}
+
+function select(i){
+  if (i < 0 || i >= clients.length) return;
+  idx = i; fillFields(); $("rowNote").hidden = true; render();
+}
+
+/* ---------- templates ---------- */
+function drawTemplatePickers(){
+  for (const sel of [$("tplPick"), $("tplEdit")]){
+    sel.textContent = "";
+    for (const t of templates){ const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; sel.appendChild(o); }
+    sel.value = activeTpl;
+  }
+  const t = tpl();
+  $("tName").value = t.name; $("tLang").value = t.lang; $("tSubj").value = t.subject; $("tBody").value = t.body;
+  $("tplDelete").disabled = templates.length < 2;
+}
+function saveTemplates(){ store.set("templates", templates); store.set("activeTpl", activeTpl); }
+function pickTemplate(id){ activeTpl = id; saveTemplates(); drawTemplatePickers(); render(); }
+$("tplPick").addEventListener("change", e => pickTemplate(e.target.value));
+$("tplEdit").addEventListener("change", e => pickTemplate(e.target.value));
+$("tName").addEventListener("input", () => { tpl().name = $("tName").value || "Untitled"; saveTemplates();
+  [$("tplPick"), $("tplEdit")].forEach(s => { const o = s.querySelector('option[value="' + activeTpl + '"]'); if (o) o.textContent = tpl().name; }); render(); });
+$("tLang").addEventListener("change", () => { tpl().lang = $("tLang").value; saveTemplates(); render(); });
+$("tSubj").addEventListener("input", () => { tpl().subject = $("tSubj").value; saveTemplates(); render(); });
+$("tBody").addEventListener("input", () => { tpl().body = $("tBody").value; saveTemplates(); render(); });
+$("tplAdd").addEventListener("click", () => {
+  const id = "t" + Date.now().toString(36);
+  templates.push({id, name: "New template", lang: "en", subject: tpl().subject, body: tpl().body});
+  pickTemplate(id); $("tName").focus(); $("tName").select();
+});
+$("tplDelete").addEventListener("click", () => {
+  if (templates.length < 2) return;
+  const name = tpl().name;
+  templates = templates.filter(t => t.id !== activeTpl);
+  pickTemplate(templates[0].id); flash("Deleted “" + name + "”");
+});
+$("resetTemplate").addEventListener("click", () => {
+  templates = BR.DEFAULT_TEMPLATES.map(t => Object.assign({}, t));
+  pickTemplate(templates[0].id); flash("Email wording reset");
+});
 
 /* ---------- document codes ---------- */
 function drawCodes(){
   $("codeList").textContent = "";
-  Object.keys(codes).forEach(c => addCodeRow(c, codes[c], false));
+  Object.keys(codes).forEach(c => addCodeRow(c, codes[c].name, codes[c].note, false));
+  checkDupCodes();
+}
+function checkDupCodes(){
+  const seen = new Map(), dups = new Set();
+  $("codeList").querySelectorAll(".coderow").forEach(row => {
+    const inp = row.querySelector(".c"), c = inp.value.trim().toUpperCase();
+    inp.removeAttribute("aria-invalid");
+    if (!c) return;
+    if (seen.has(c)){ dups.add(c); inp.setAttribute("aria-invalid", "true"); seen.get(c).setAttribute("aria-invalid", "true"); }
+    else seen.set(c, inp);
+  });
+  $("dupCodes").hidden = !dups.size;
+  $("dupCodes").textContent = dups.size ? [...dups].join(", ") + (dups.size > 1 ? " are" : " is") + " listed twice. Only the last one is used." : "";
 }
 function saveCodes(){
   const next = {};
-  $("codeList").querySelectorAll(".coderow").forEach(row=>{
+  $("codeList").querySelectorAll(".coderow").forEach(row => {
     const c = row.querySelector(".c").value.trim().toUpperCase();
     const m = row.querySelector(".m").value.trim();
-    if (c && m) next[c] = m;
+    const n = row.querySelector(".n").value.trim();
+    if (c && m) next[c] = {name: m, note: n};
   });
-  codes = next; store.set("codes", codes); render();
+  codes = next; store.set("codes2", codes); checkDupCodes(); render();
 }
 let rowId = 0;
-function addCodeRow(code, meaning, focus){
+function addCodeRow(code, meaning, note, focus){
   const list = $("codeList");
   if (focus){
     openDrawer();
-    const existing = [...list.querySelectorAll(".coderow")].find(r=>r.querySelector(".c").value.trim().toUpperCase() === code && code);
+    const existing = [...list.querySelectorAll(".coderow")].find(r => code && r.querySelector(".c").value.trim().toUpperCase() === code);
     if (existing){ existing.querySelector(".m").focus(); return; }
   }
   rowId++;
   const row = document.createElement("div"); row.className = "coderow";
   row.innerHTML = '<input class="c mono" aria-label="Code" id="code-c-'+rowId+'" placeholder="CODE">'
     + '<input class="m" aria-label="What the client should send" id="code-m-'+rowId+'" placeholder="e.g. Vehicle Registration">'
+    + '<input class="n" aria-label="Tip for the client" id="code-n-'+rowId+'" placeholder="e.g. Front and back">'
     + '<button type="button" class="icon-btn" aria-label="Remove this code" title="Remove"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>';
-  row.querySelector(".c").value = code; row.querySelector(".m").value = meaning;
-  row.querySelectorAll("input").forEach(inp=>inp.addEventListener("input", saveCodes));
-  row.querySelector("button").addEventListener("click", ()=>{ row.remove(); saveCodes(); });
+  row.querySelector(".c").value = code; row.querySelector(".m").value = meaning; row.querySelector(".n").value = note || "";
+  row.querySelectorAll("input").forEach(inp => inp.addEventListener("input", saveCodes));
+  row.querySelector("button").addEventListener("click", () => { row.remove(); saveCodes(); });
   list.appendChild(row);
-  if (focus){
-    row.scrollIntoView({block:"nearest"});
-    row.querySelector(code ? ".m" : ".c").focus();
-  }
+  if (focus){ row.scrollIntoView({block:"nearest"}); row.querySelector(code ? ".m" : ".c").focus(); }
 }
+$("addCode").addEventListener("click", () => addCodeRow("", "", "", true));
+$("resetCodes").addEventListener("click", () => { codes = BR.normalizeCodes(BR.DEFAULT_CODES); store.set("codes2", codes); drawCodes(); render(); flash("Document codes reset"); });
+
+/* ---------- Excel columns ---------- */
+const COL_NAMES = {name:"Client name", email:"Email", ref:"Policy number", type:"Policy type", docs:"Documents"};
+const colLetter = i => { let s = ""; i++; while (i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+function drawColInfo(){
+  if (!colMap){
+    $("colInfo").textContent = "Not learned yet. Copy a block that includes the header row once, and BindReady will remember which column is which. Until then it guesses from what's in each cell.";
+    $("colForget").disabled = true; return;
+  }
+  const parts = colMap.fields.map((f, i) => f ? COL_NAMES[f] + " = column " + colLetter(i) + " (“" + colMap.headers[i] + "”)" : "").filter(Boolean);
+  $("colInfo").textContent = "Using your header row: " + parts.join("; ") + ".";
+  $("colForget").disabled = false;
+}
+$("colForget").addEventListener("click", () => { colMap = null; store.del("colMap"); drawColInfo(); flash("Columns forgotten. BindReady will guess again."); });
+
+/* ---------- paste from Excel ---------- */
+function fillFromPaste(raw){
+  if (!String(raw).trim()) return;
+  const res = BR.readPaste(raw, codes, colMap);
+  if (res.header){ colMap = res.header; store.set("colMap", colMap); drawColInfo(); }
+  const note = $("rowNote");
+  note.hidden = false;
+  $("rowPaste").value = "";
+  if (!res.clients.length){
+    note.classList.add("bad");
+    note.textContent = res.header ? "Got the header row, but no clients under it. Copy the header together with the client rows." : "That didn't look like a client row. Type the details below instead.";
+    return;
+  }
+  isExample = false;
+  clients = res.clients.map(r => Object.assign(blank(), r));
+  idx = 0; fillFields();
+  note.classList.remove("bad");
+  const how = res.mapped ? " using your header row" : "";
+  if (clients.length > 1){
+    note.textContent = "✓ Found " + clients.length + " clients" + how + ". Work down the list; each one is ticked when you open its email.";
+  } else {
+    const c = clients[0], filled = [];
+    if (c.name) filled.push("name"); if (c.email) filled.push("email"); if (c.ref) filled.push("policy number");
+    if (c.type) filled.push("policy type"); if (c.docs) filled.push("documents");
+    note.textContent = "✓ Filled in " + filled.join(", ") + how + (filled.length < 4 ? ". Add anything missing below." : ".");
+  }
+  render();
+}
+$("rowPaste").addEventListener("input", () => { const v = $("rowPaste").value; if (/[\t\n]/.test(v)) fillFromPaste(v); });
+document.addEventListener("paste", e => {
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") && t.id !== "rowPaste") return;
+  if (!$("drawer").hidden || $("setup").open) return;
+  const text = e.clipboardData && e.clipboardData.getData("text");
+  if (!text) return;
+  e.preventDefault();
+  fillFromPaste(text);
+});
+
+/* ---------- client fields ---------- */
+["name","email","ref","type","docs"].forEach(id => $(id).addEventListener("input", () => {
+  leaveExample(); $("rowNote").hidden = true;
+  cur()[id] = $(id).value;
+  if (id === "docs"){   // forget "received" for documents no longer listed
+    const keys = new Set(BR.expandDocs(cur().docs, codes).map(d => d.key));
+    cur().received = cur().received.filter(k => keys.has(k));
+  }
+  render();
+}));
+function newClient(){
+  clients = [blank()]; idx = 0; leaveExample(); fillFields(); $("rowNote").hidden = true; render();
+  $("rowPaste").focus(); flash("Ready for the next client. Press Ctrl+V to paste their row.");
+}
+$("clearBtn").addEventListener("click", newClient);
+$("prevBtn").addEventListener("click", () => select(idx - 1));
+$("nextBtn").addEventListener("click", () => select(idx + 1));
+$("nextAfter").addEventListener("click", () => select(idx + 1));
+
+$("deadline").value = deadline;
+$("deadline").addEventListener("input", () => { deadline = $("deadline").value; render(); });
+
+/* ---------- your details ---------- */
+$("sig").value = sig; $("cc").value = cc; $("deadlineDays").value = deadlineDays;
+$("sig").addEventListener("input", () => { sig = $("sig").value; store.set("sig2", sig); store.set("setupDone", true); render(); });
+$("cc").addEventListener("input", () => { cc = $("cc").value; store.set("cc", cc); render(); });
+$("deadlineDays").addEventListener("input", () => {
+  const n = Math.round(Number($("deadlineDays").value));
+  if (!Number.isFinite(n) || n < 0 || n > 60) return;
+  deadlineDays = n; store.set("deadlineDays", n);
+  deadline = BR.toISODate(BR.addDays(today(), n)); $("deadline").value = deadline; render();
+});
 
 /* ---------- toast + copy ---------- */
 function flash(msg, ms){
   const t = $("status"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(flash.t); flash.t = setTimeout(()=>t.classList.remove("show"), ms || 2400);
+  clearTimeout(flash.t); flash.t = setTimeout(() => t.classList.remove("show"), ms || 2400);
 }
 async function copyText(t, label){
   try { await navigator.clipboard.writeText(t); flash(label + " copied"); }
@@ -274,7 +352,7 @@ async function copyText(t, label){
     document.body.appendChild(ta); ta.select();
     let ok = false; try { ok = document.execCommand("copy"); } catch(_){}
     ta.remove();
-    flash(ok ? label + " copied" : "Couldn't copy. Select the text in the preview and copy it by hand.");
+    flash(ok ? label + " copied" : "Couldn't copy. Select the text and copy it by hand.");
   }
 }
 // Copies formatted text (bold kept) synchronously, so it works right before Gmail opens in a new tab.
@@ -290,68 +368,96 @@ function copyRich(html){
   sel.removeAllRanges(); box.remove();
   return ok;
 }
-$("gmailBtn").addEventListener("click", ()=>{
+
+/* ---------- opening the email + log ---------- */
+function recordOpened(){
+  const c = cur(), now = today();
+  if (isExample || !current.to) return;
+  const time = now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  c.sentAt = time;
+  log.push({day: dayKey(now), time, name: BR.titleCase(c.name), email: current.to, ref: c.ref, type: c.type,
+    template: tpl().name, templateId: tpl().id, docs: current.docs});
+  store.set("log", log);
+  drawLog();
+}
+function onGmail(){
   const ok = copyRich(current.html);
   $("gmailBtn").href = ok ? current.gmailBare : current.gmailPlain;   // runs before the link opens
-  flash(ok ? "Email copied. In Gmail, click in the message box and press Ctrl+V." : "Gmail opened with plain text. Bold couldn't be copied in this browser.", 7000);
-});
-document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click", ()=>{
+  recordOpened(); render();
+  $("gmailBtn").href = ok ? current.gmailBare : current.gmailPlain;
+  const more = clients.length > 1 && idx < clients.length - 1 ? " Then come back and press Alt+↓ for the next client." : "";
+  flash((ok ? "Email copied. In Gmail, click in the message box and press Ctrl+V." : "Gmail opened with plain text. Bold couldn't be copied in this browser.") + more, 7000);
+}
+$("gmailBtn").addEventListener("click", onGmail);
+$("gmailBtn").addEventListener("auxclick", e => { if (e.button === 1) onGmail(); });   // middle-click
+$("mailtoBtn").addEventListener("click", () => { recordOpened(); render(); flash("Opening your mail app…"); });
+document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => {
   const k = b.dataset.copy;
   if (k === "subject") copyText(current.subject, "Subject");
   if (k === "body"){ if (copyRich(current.html)) flash("Email copied with bold. Paste it into your email."); else copyText(current.body, "Email text"); }
   if (k === "to") copyText(current.to || "", "Client email");
 }));
 
-/* ---------- paste an Excel row ---------- */
-function fillFromRow(raw){
-  if (!String(raw).trim()) return;
-  const r = classifyRow(parseExcelRow(raw), codes);
-  const filled = [];
-  // a new row replaces the previous client completely
-  $("name").value = r.name || ""; if (r.name) filled.push("name");
-  $("email").value = r.email || ""; if (r.email) filled.push("email");
-  $("ref").value = r.ref || ""; if (r.ref) filled.push("policy number");
-  $("docs").value = r.docs || ""; if (r.docs) filled.push("documents");
-  hideExample();
-  const note = $("rowNote");
-  note.hidden = false;
-  note.classList.toggle("bad", !filled.length);
-  note.textContent = filled.length
-    ? "✓ Filled in " + filled.join(", ") + (filled.length < 4 ? ". Add anything missing below." : ".")
-    : "That didn't look like a client row. Type the details below instead.";
-  $("rowPaste").value = "";
-  render();
+function drawLog(){
+  const rows = log.filter(e => e.day === dayKey());
+  $("logCount").textContent = String(rows.length);
+  $("logEmpty").hidden = !!rows.length;
+  $("logWrap").hidden = !rows.length;
+  $("logCopy").disabled = !rows.length;
+  $("logClear").disabled = !log.length;
+  const tb = $("logBody"); tb.textContent = "";
+  for (const e of rows.slice().reverse()){
+    const tr = document.createElement("tr");
+    for (const v of [e.time, e.name, e.email, e.ref, e.template, (e.docs||[]).join(", ")]){
+      const td = document.createElement("td"); td.textContent = v || "—"; tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
 }
-$("rowPaste").addEventListener("input", ()=>{ const v = $("rowPaste").value; if (/[\t\n@]/.test(v)) fillFromRow(v); });
-// Ctrl+V anywhere on the page (when not typing in a field) pastes the row
-document.addEventListener("paste", e=>{
-  const t = e.target;
-  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.id !== "rowPaste") return;
-  if (!$("drawer").hidden) return;
-  const text = e.clipboardData && e.clipboardData.getData("text");
-  if (!text) return;
-  e.preventDefault();
-  fillFromRow(text);
+$("logCopy").addEventListener("click", () => copyText(BR.logToTsv(log.filter(e => e.day === dayKey())), "Today's list"));
+$("logClear").addEventListener("click", () => { log = []; store.set("log", log); clients.forEach(c => c.sentAt = null); drawLog(); render(); flash("Log cleared"); });
+
+/* ---------- share settings ---------- */
+$("exportBtn").addEventListener("click", () => {
+  const data = {app: "BindReady", version: 2, exported: new Date().toISOString(), codes, templates, cc, deadlineDays};
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
+  a.download = "BindReady-settings.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  flash("Settings file saved");
+});
+$("importFile").addEventListener("change", async () => {
+  const f = $("importFile").files[0]; $("importFile").value = "";
+  if (!f) return;
+  try {
+    if (f.size > 500000) throw new Error("That file is too big to be a settings file.");
+    const s = BR.validateSettings(JSON.parse(await f.text()));
+    const got = [];
+    if (s.codes){ codes = s.codes; store.set("codes2", codes); drawCodes(); got.push("codes"); }
+    if (s.templates){ templates = s.templates; activeTpl = templates[0].id; saveTemplates(); drawTemplatePickers(); got.push("wording"); }
+    if (s.cc !== undefined){ cc = s.cc; $("cc").value = cc; store.set("cc", cc); got.push("CC"); }
+    if (s.deadlineDays !== undefined){ deadlineDays = s.deadlineDays; $("deadlineDays").value = deadlineDays; store.set("deadlineDays", deadlineDays); got.push("reply-by days"); }
+    render(); flash("Loaded " + got.join(", ") + " from the file");
+  } catch(err){
+    flash(err instanceof SyntaxError ? "That file couldn't be read." : err.message, 5000);
+  }
 });
 
-/* ---------- inputs ---------- */
-["name","email","ref","docs"].forEach(id=>$(id).addEventListener("input", ()=>{ hideExample(); $("rowNote").hidden = true; render(); }));
-$("cc").addEventListener("input", ()=>{ store.set("cc", $("cc").value); render(); });
-$("sig").addEventListener("input", ()=>{ store.set("sig2", $("sig").value); render(); });
-$("tSubj").addEventListener("input", ()=>{ store.set("tSubj", $("tSubj").value); render(); });
-$("tBody").addEventListener("input", ()=>{ store.set("tBody", $("tBody").value); render(); });
-$("resetTemplate").addEventListener("click", ()=>{
-  $("tSubj").value = DEFAULT_SUBJECT; $("tBody").value = DEFAULT_BODY;
-  store.set("tSubj", DEFAULT_SUBJECT); store.set("tBody", DEFAULT_BODY);
-  render(); flash("Email wording reset");
+/* ---------- first visit ---------- */
+function maybeSetup(){
+  if (store.get("setupDone", false) || store.has("sig2")) return;
+  $("setupSig").value = ""; $("setupCc").value = cc;
+  if ($("setup").showModal) $("setup").showModal();
+}
+$("setupForm").addEventListener("submit", e => {
+  const s = $("setupSig").value.trim();
+  if (!s){ e.preventDefault(); $("setupSig").focus(); return; }
+  sig = s; cc = $("setupCc").value.trim();
+  store.set("sig2", sig); store.set("cc", cc); store.set("setupDone", true);
+  $("sig").value = sig; $("cc").value = cc; render(); flash("Saved. Now copy a client's row in Excel and press Ctrl+V here.", 5000);
 });
-$("addCode").addEventListener("click", ()=>addCodeRow("", "", true));
-$("resetCodes").addEventListener("click", ()=>{ codes = Object.assign({}, DEFAULT_CODES); store.set("codes", codes); drawCodes(); render(); flash("Document codes reset"); });
-$("clearBtn").addEventListener("click", ()=>{
-  ["rowPaste","name","email","ref","docs"].forEach(id=>$(id).value = "");
-  hideExample(); $("rowNote").hidden = true; render();
-  $("rowPaste").focus(); flash("Ready for the next client. Press Ctrl+V to paste their row.");
-});
+$("setupLater").addEventListener("click", () => { $("setup").close(); store.set("setupDone", true); });
 
 /* ---------- guide ---------- */
 function setGuide(show){
@@ -360,11 +466,22 @@ function setGuide(show){
   store.set("howtoClosed", !show);
 }
 setGuide(!store.get("howtoClosed", false));
-$("guideHide").addEventListener("click", ()=>setGuide(false));
-$("guideBtn").addEventListener("click", ()=>{
+$("guideHide").addEventListener("click", () => setGuide(false));
+$("guideBtn").addEventListener("click", () => {
   const show = $("howto").hidden; setGuide(show);
   if (show) $("howto").scrollIntoView({behavior:"smooth", block:"start"});
 });
+
+/* ---------- light / dark ---------- */
+const THEMES = ["auto", "light", "dark"], THEME_NAMES = {auto: "Auto", light: "Light", dark: "Dark"};
+let theme = store.get("theme", "auto");
+function applyTheme(){
+  if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  $("themeLabel").textContent = THEME_NAMES[theme];
+  $("themeBtn").setAttribute("aria-label", "Colour mode: " + THEME_NAMES[theme] + ". Click to change.");
+}
+$("themeBtn").addEventListener("click", () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set("theme", theme); applyTheme(); });
+applyTheme();
 
 /* ---------- settings drawer ---------- */
 let lastFocus = null;
@@ -386,15 +503,33 @@ function closeDrawer(){
 $("settingsBtn").addEventListener("click", openDrawer);
 $("drawerClose").addEventListener("click", closeDrawer);
 $("scrim").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", e=>{
+
+/* ---------- keyboard ---------- */
+document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeDrawer();
   if (e.key === "Tab" && !$("drawer").hidden){            // keep keyboard focus inside the drawer
-    const f = [...$("drawer").querySelectorAll("button,input,textarea")].filter(x=>!x.disabled);
+    const f = [...$("drawer").querySelectorAll("button,input,textarea,select,label.file-btn")].filter(x => !x.disabled && x.offsetParent !== null);
     if (!f.length) return;
     if (e.shiftKey && document.activeElement === f[0]){ e.preventDefault(); f[f.length-1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length-1]){ e.preventDefault(); f[0].focus(); }
   }
+  if ($("setup").open || !$("drawer").hidden) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); $("gmailBtn").click(); }
+  else if (e.altKey && !e.ctrlKey && e.key === "ArrowDown"){ e.preventDefault(); select(idx + 1); }
+  else if (e.altKey && !e.ctrlKey && e.key === "ArrowUp"){ e.preventDefault(); select(idx - 1); }
+  else if (e.altKey && !e.ctrlKey && (e.key === "n" || e.key === "N" || e.code === "KeyN")){ e.preventDefault(); newClient(); }
 });
 
+/* ---------- start ---------- */
 drawCodes();
+drawTemplatePickers();
+drawColInfo();
+drawLog();
+fillFields();
 render();
+maybeSetup();
+
+// Works offline and can be installed as an app (only on https or this computer).
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")){
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}

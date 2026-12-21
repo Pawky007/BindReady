@@ -57,7 +57,6 @@ function evaluate(c){
   let msg = "";
   if (isExample) msg = "This is an example. Paste a client's row to start.";
   else if (!sig.trim()) msg = "Add your signature in Settings";
-  else if (lastPaste && lastPaste.unsure.length) msg = "Check the columns first";
   else if (!to) msg = "Add the client's email";
   else if (probs.length) msg = "Check the client's email";
   else if (!e.docs.length) msg = "Add the documents";
@@ -289,14 +288,14 @@ function drawColumns(open){
   const p = lastPaste;
   const found = FIELD_ORDER.filter(f => p.fields.includes(f)).map(f => fieldName(f) + " " + colLetter(p.fields.indexOf(f)));
   $("colSum").textContent = found.length ? "Columns used: " + listWords(found) + "." : "No columns matched yet.";
-  const unsure = p.unsure.map(f => fieldName(f).toLowerCase());
   const missing = (p.missing || []).filter(f => !String((cur() || {})[f] || "").trim()).map(f => ({email: "email address", docs: "documents", name: "client name"})[f]);
   const warn = [];
-  if (unsure.length) warn.push("Check the columns. BindReady isn't sure which one is the " + listWords(unsure) + ".");
+  const guessed = p.unsure.filter(f => p.fields.includes(f)).map(f => fieldName(f).toLowerCase() + " from column " + colLetter(p.fields.indexOf(f)));
+  if (guessed.length) warn.push("BindReady guessed the " + listWords(guessed) + ". If that's wrong, use Check columns.");
   if (missing.length) warn.push("What you pasted has no " + listWords(missing).replace(/ and ([^,]+)$/, " or $1") + ". Type " + (missing.length > 1 ? "them" : "it") + " in below.");
   $("colWarn").hidden = !warn.length;
   $("colWarn").textContent = warn.join(" ");
-  const show = open === undefined ? !!unsure.length : open;
+  const show = !!open;   // never opens by itself: BindReady fills everything in and you only look if something's wrong
   $("colGrid").hidden = !show;
   $("colToggle").setAttribute("aria-expanded", String(show));
   $("colToggle").textContent = show ? "Hide columns" : "Check columns";
@@ -348,6 +347,8 @@ function fillFromPaste(raw){
   if (!String(raw).trim()) return;
   const res = BR.readPaste(raw, codes, {fixes: colFixes, layout: colMap});
   if (res.header && res.header.fields.length){ colMap = res.header; store.set("colMap", {headers: [], fields: res.header.fields}); drawColInfo(); }
+  // a clean paste teaches BindReady your sheet's layout (which column is which, never what's in them)
+  else if (res.clients.length && !res.unsure.length && !res.columns.some(c => c.forced)){ colMap = {headers: [], fields: res.fields}; store.set("colMap", colMap); drawColInfo(); }
   const note = $("rowNote");
   note.hidden = false;
   $("rowPaste").value = "";

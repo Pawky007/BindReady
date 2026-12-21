@@ -117,3 +117,20 @@ test("call notes and roles are never the client's name", () => {
     assert.equal(got2.name, "Jane Doe", cell + " first");
   }
 });
+
+test("office-style rows are read with no questions (400 variations)", () => {
+  const names = ["SINGH MANDEEP", "HOSSAIN MD ABUL", "KAUR JASPREET", "RAHMAN", "GARCIA LUIS", "AHMED SHAKIL", "PATEL", "LI WEI", "BILL SMITH"];
+  const pols = ["B621580", "FPT022058", "CAP-123456", "12345678", "B77231", "TLC991234"];
+  const roles = ["OWNER DRIVER", "OWNER", "DRIVER", "OWNER & DRIVER", "", ""];
+  const docs = ["REG (In JAN)", "DL, DMV", "TLC", "DDC (OWNER)", "TITLE", "REG, TITLE (front and back)", "DMV ABSTRACT", "INS CARD", "TLC (DRIVER), DL"];
+  const calls = ["FORWARD TO VOICEMAIL", "LEFT VM", "CALLED", "TEXT SENT", "NO ANSWER", "", "SPOKE WITH CLIENT", "WILL SEND"];
+  const how = ["Email", "Text", "Call", "Email", "WhatsApp"];
+  const mails = ["mandeep@gmail.com", "", "abul.h@yahoo.com", "", ""];
+  for (let i = 0; i < 400; i++){
+    const r = [String(i + 1), names[i % 9], pols[i % 6], "03/0" + (1 + i % 9) + "/2027", roles[i % 6], docs[i % 9], calls[i % 8], how[i % 5], mails[i % 5]];
+    const res = BR.readPaste(r.join("\t") + "\t".repeat(10), C, null);
+    const c = res.clients[0];
+    assert.deepEqual(res.unsure, [], r.join(" | "));
+    assert.equal(c.name, r[1], r.join(" | ")); assert.equal(c.ref, r[2]); assert.equal(c.docs, r[5]); assert.equal(c.email, r[8]);
+  }
+});

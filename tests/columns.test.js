@@ -90,3 +90,30 @@ test("a correction always wins, by header name or by row width", () => {
   const byWidth = BR.readPaste("Rina Akter\tAl Amin\tal@x.com\tDMV", C, {fixes: {byWidth: {4: ["ignore", "name", "email", "docs"]}}});
   assert.equal(byWidth.clients[0].name, "Al Amin"); assert.ok(byWidth.columns[1].forced); assert.deepEqual(byWidth.unsure, []);
 });
+
+test("a real row: no header, notes in brackets, call notes, no email address", () => {
+  const row = "37\tSINGH MANDEEP\tB621580\t03/01/2027\tOWNER DRIVER\tREG (In JAN)\tFORWARD TO VOICEMAIL\tEmail " + "\t".repeat(20);
+  const res = BR.readPaste(row, C, null);
+  assert.equal(res.header, null, "the row is data, not a header");
+  assert.deepEqual(res.clients[0], {name: "SINGH MANDEEP", email: "", type: "", ref: "B621580", docs: "REG (In JAN)"});
+  assert.deepEqual(res.unsure, []); assert.deepEqual(res.missing, ["email"]);
+  const e = BR.buildEmail({name: res.clients[0].name, ref: res.clients[0].ref, docs: res.clients[0].docs}, C);
+  assert.deepEqual(e.lines.map(l => l.text), ["Vehicle Registration (In JAN)"]);
+});
+
+test("brackets: people versus notes", () => {
+  const L = s => BR.expandDocs(s, C).map(d => d.label);
+  assert.deepEqual(L("DL (front and back)"), ["Driver's License (front and back)"]);
+  assert.deepEqual(L("REG (by 12/30)"), ["Vehicle Registration (by 12/30)"]);
+  assert.deepEqual(L("DL (Owner/Driver)"), ["Driver's License – Owner", "Driver's License – Driver"]);
+  assert.deepEqual(L("DL (Karim)"), ["Driver's License – Karim"]);
+});
+
+test("call notes and roles are never the client's name", () => {
+  for (const cell of ["OWNER DRIVER", "FORWARD TO VOICEMAIL", "Email", "Left message", "No answer", "Call back"]){
+    const got = BR.classifyRow(["Jane Doe", cell, "jane@x.com", "DMV"], C);
+    assert.equal(got.name, "Jane Doe", cell);
+    const got2 = BR.classifyRow([cell, "Jane Doe", "jane@x.com", "DMV"], C);
+    assert.equal(got2.name, "Jane Doe", cell + " first");
+  }
+});

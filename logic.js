@@ -60,6 +60,21 @@ const PLACEHOLDERS = ["name", "policy", "documents", "signature", "date", "deadl
 const TYPO_DOMAINS = {"gmai.com":"gmail.com","gmial.com":"gmail.com","gmal.com":"gmail.com","gamil.com":"gmail.com","gmail.co":"gmail.com","gnail.com":"gmail.com","gmail.con":"gmail.com","yaho.com":"yahoo.com","yahooo.com":"yahoo.com","hotmal.com":"hotmail.com","hotmial.com":"hotmail.com","outlok.com":"outlook.com","iclod.com":"icloud.com"};
 const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
 const STATUS_WORDS = new Set(["pending","done","sent","active","new","renewal","yes","no","n/a","na","bound","cancelled","canceled","quoted","complete","completed","open","closed","waiting","received","ok","follow up","urgent","paid","unpaid","hold","on hold"]);
+// A cell with any of these words is a note or a role, not a client's name.
+const NOT_NAME_WORDS = new Set(("owner driver drivers voicemail voice mail forward forwarded email emailed e-mail call called calling callback text texted sms whatsapp phone " +
+  "left message msg vm no answer busy sent send reminder waiting pending done need needs needed renewal renew cancel cancelled canceled active new " +
+  "follow up policy insurance auto tlc to the in on by of for at with please asap today tomorrow yes not n/a").split(" "));
+const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
+// In "REG (In JAN)" the brackets hold a note, not a person.
+const PERSON_WORDS = /^(owner|owners|driver|drivers|co[- ]?owner|insured|applicant|spouse|wife|husband|son|daughter|father|mother|partner|both|all|client|customer|you)$/i;
+const NOTE_RE = new RegExp("\\d|\\b(" + MONTHS + "|in|by|due|before|after|until|till|expired|expiring|expiry|renew|renewal|copy|copies|front|back|side|sides|new|old|updated|current|latest|valid|pdf|photo|scan|clear|colou?r|only|also|missing|needed|pending|asap|today|tomorrow|week|month|year)\\b", "i");
+function isPerson(p){
+  const t = String(p).trim();
+  if (!t) return false;
+  if (PERSON_WORDS.test(t)) return true;
+  if (NOTE_RE.test(t)) return false;
+  return /^[A-Za-z][A-Za-z.'\-]*( [A-Za-z][A-Za-z.'\-]*){0,3}$/.test(t);
+}
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* ---------- small helpers ---------- */
@@ -110,14 +125,18 @@ function expandDocs(raw, codesIn){
     const base = known ? codes[code].name : written;
     const note = known ? codes[code].note : "";
     // "DL (OWNER/DRIVER)" or "DL (John, Mary)" means one licence for each person.
-    const people = m && m[2] ? m[2].split(/\s*(?:\/|,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean) : [];
+    const inside = m && m[2] ? m[2].trim() : "";
+    let people = inside ? inside.split(/\s*(?:\/|,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean) : [];
+    let extra = "";
+    if (people.length && !people.every(isPerson)){ extra = inside; people = []; }   // "(In JAN)", "(front and back)"
+    const shown = base + (extra ? " (" + extra + ")" : "");
     for (const p of (people.length ? people : [""])){
       const who = p ? titleCase(p) : "";
-      const label = base + (who ? " – " + who : "");
+      const label = shown + (who ? " – " + who : "");
       const key = label.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({code, who, base, note, label, key, known, item, written});
+      out.push({code, who, base, shown, extra, note, label, key, known, item, written});
     }
   }
   return out;
@@ -131,7 +150,8 @@ function groupDocLines(docs, clientName){
     const key = d.who.toLowerCase();
     if (!groups.has(key)) groups.set(key, {who: d.who, items: [], notes: []});
     const g = groups.get(key);
-    if (!g.items.some(x => x.toLowerCase() === d.base.toLowerCase())) g.items.push(d.base);
+    const shown = d.shown || d.base;
+    if (!g.items.some(x => x.toLowerCase() === shown.toLowerCase())) g.items.push(shown);
     if (d.note) g.notes.push({base: d.base, note: d.note});
   }
   const keys = [...groups.keys()].sort((a, b) => (b === "owner") - (a === "owner"));   // owner first
@@ -283,8 +303,16 @@ function headerHint(cell){
   if (/\b(phone|mobile|cell|tel|telephone|contact no|date|dob|status|stage|premium|amount|price|address|zip|vin|notes?|remarks?|comments?|plate|year|make|model|effective|expiry|expiration|state|city)\b/.test(h)) return "ignore";
   return "";
 }
-function isHeaderRow(cells){
+function isHeaderRow(cells, codes){
   if (cells.some(c => /@/.test(String(c||"")))) return false;
+  // headers don't hold policy numbers, dates, phone numbers, long numbers or document codes
+  if (cells.some(c => {
+    const t = String(c == null ? "" : c).trim();
+    if (!t) return false;
+    if (/^\d{3,}$/.test(t.replace(/\.0$/, "")) || /^\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}$/.test(t) || /\d{3}[\s.\-)]*\d{3}[\s.\-]?\d{4}/.test(t)) return true;
+    const sc = cellScores(t, codes);
+    return !!sc && (sc.ref >= .5 || sc.docs >= .5);
+  })) return false;
   const hints = cells.map(headerHint);
   const real = hints.filter(h => h && h !== "ignore").length, ign = hints.filter(h => h === "ignore").length;
   return real >= 2 || (real >= 1 && ign >= 1);
@@ -319,8 +347,9 @@ function cellScores(raw, codes){
   if (TYPE_RE.test(c)) s.type = .8;
   else if (known === 1 && items.length === 1 && !/\(/.test(c)) s.type = .3;
   if (!s.ref && !known && !TYPE_RE.test(c) && /^[A-Za-z][A-Za-z.'\- ]*$/.test(c) && !STATUS_WORDS.has(c.toLowerCase())){
-    const words = c.split(/\s+/).filter(Boolean).length;
-    s.name = words >= 2 && words <= 6 ? .75 : words === 1 ? .55 : .3;
+    const words = c.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.some(w => NOT_NAME_WORDS.has(w.replace(/[.']/g, "")))) s.name = .1;
+    else s.name = words.length >= 2 && words.length <= 6 ? .75 : words.length === 1 ? .55 : .3;
   }
   return s;
 }
@@ -366,8 +395,11 @@ function assignColumns(rows, header, codesIn, fixes, layout){
   }
   cols.forEach(c => { c.field = fields[c.index]; });
   // what to ask the person to check: a missing email or documents column, or a weak guess
-  const unsure = [];
-  for (const f of ["name", "email", "docs"]) if (!used.has(f)) unsure.push(f);
+  const unsure = [], missing = [];
+  for (const f of ["name", "email", "docs"]) if (!used.has(f)){
+    // nothing that even looks a bit like it: it isn't in the paste, so there's no column to check
+    if (cols.some(c => c.scores[f] > .15)) unsure.push(f); else missing.push(f);
+  }
   for (const f of used){
     const mine = cols.find(c => c.field === f);
     if (mine.forced) continue;
@@ -375,7 +407,7 @@ function assignColumns(rows, header, codesIn, fixes, layout){
     // another column looks just as much like this field: two names side by side, say
     else if (cols.some(c => c !== mine && !c.forced && c.scores[f] >= .3 && score[f] - c.scores[f] < .1)) unsure.push(f);
   }
-  return {fields, columns: cols, unsure: [...new Set(unsure)], width};
+  return {fields, columns: cols, unsure: [...new Set(unsure)], missing, width};
 }
 
 function mapRow(cells, fields){
@@ -395,14 +427,14 @@ function readPaste(text, codes, opts){
   if (opts && Array.isArray(opts.fields)) opts = {layout: opts};
   opts = opts || {};
   const all = parseExcelRows(text);
-  const res = {clients: [], header: null, mapped: false, rows: [], fields: [], columns: [], unsure: [], width: 0};
+  const res = {clients: [], header: null, mapped: false, rows: [], fields: [], columns: [], unsure: [], missing: [], width: 0};
   if (!all.length) return res;
   let rows = all, headerCells = null;
-  if (isHeaderRow(all[0])){ headerCells = all[0]; rows = all.slice(1); }
+  if (isHeaderRow(all[0], codes)){ headerCells = all[0]; rows = all.slice(1); }
   res.rows = rows;
   if (!rows.length){ res.header = {headers: headerCells, fields: []}; return res; }
   const a = assignColumns(rows, headerCells, codes, opts.fixes, opts.layout);
-  Object.assign(res, {fields: a.fields, columns: a.columns, unsure: a.unsure, width: a.width});
+  Object.assign(res, {fields: a.fields, columns: a.columns, unsure: a.unsure, missing: a.missing, width: a.width});
   if (headerCells) res.header = {headers: headerCells.slice(), fields: a.fields.slice()};
   res.mapped = !!headerCells || a.columns.some(c => c.forced);
   res.clients = rowsToClients(rows, a.fields);

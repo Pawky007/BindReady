@@ -91,7 +91,7 @@ function render(){
     b.className = "chip" + (d.known ? "" : " unknown") + (got ? " received" : "");
     b.setAttribute("aria-pressed", String(got));
     b.title = got ? "Received. Click to ask for it again." : "Click when the client has sent this";
-    b.textContent = (got ? "✓ " : "") + (d.known ? d.code : d.written) + (d.who ? " (" + d.who + ")" : "");
+    b.textContent = (got ? "✓ " : "") + (d.known ? d.code : d.written) + (d.extra ? " (" + d.extra + ")" : "") + (d.who ? " (" + d.who + ")" : "");
     b.addEventListener("click", () => {
       const s = new Set(cur().received);
       s.has(d.key) ? s.delete(d.key) : s.add(d.key);
@@ -290,8 +290,12 @@ function drawColumns(open){
   const found = FIELD_ORDER.filter(f => p.fields.includes(f)).map(f => fieldName(f) + " " + colLetter(p.fields.indexOf(f)));
   $("colSum").textContent = found.length ? "Columns used: " + listWords(found) + "." : "No columns matched yet.";
   const unsure = p.unsure.map(f => fieldName(f).toLowerCase());
-  $("colWarn").hidden = !unsure.length;
-  $("colWarn").textContent = unsure.length ? "Check the columns. BindReady isn't sure which one is the " + listWords(unsure) + "." : "";
+  const missing = (p.missing || []).filter(f => !String((cur() || {})[f] || "").trim()).map(f => ({email: "email address", docs: "documents", name: "client name"})[f]);
+  const warn = [];
+  if (unsure.length) warn.push("Check the columns. BindReady isn't sure which one is the " + listWords(unsure) + ".");
+  if (missing.length) warn.push("What you pasted has no " + listWords(missing).replace(/ and ([^,]+)$/, " or $1") + ". Type " + (missing.length > 1 ? "them" : "it") + " in below.");
+  $("colWarn").hidden = !warn.length;
+  $("colWarn").textContent = warn.join(" ");
   const show = open === undefined ? !!unsure.length : open;
   $("colGrid").hidden = !show;
   $("colToggle").setAttribute("aria-expanded", String(show));
@@ -330,7 +334,8 @@ function setColumn(i, f){
   store.set("colFixes", colFixes); drawColInfo();
   p.fields = fields;
   p.columns.forEach(c => { c.field = fields[c.index]; if (c.index === i) c.forced = true; });
-  p.unsure = ["name", "email", "docs"].filter(x => !fields.includes(x));
+  p.unsure = [];
+  p.missing = ["name", "email", "docs"].filter(x => !fields.includes(x));
   const keepIdx = idx;
   clients = BR.rowsToClients(p.rows, fields).map(r => Object.assign(blank(), r));
   if (!clients.length) clients = [blank()];
@@ -353,7 +358,7 @@ function fillFromPaste(raw){
     return;
   }
   isExample = false;
-  lastPaste = {rows: res.rows, header: res.header ? res.header.headers : null, fields: res.fields, columns: res.columns, unsure: res.unsure, width: res.width};
+  lastPaste = {rows: res.rows, header: res.header ? res.header.headers : null, fields: res.fields, columns: res.columns, unsure: res.unsure, missing: res.missing, width: res.width};
   clients = res.clients.map(r => Object.assign(blank(), r));
   idx = 0; fillFields();
   note.classList.remove("bad");
@@ -383,6 +388,7 @@ document.addEventListener("paste", e => {
 ["name","email","ref","type","docs"].forEach(id => $(id).addEventListener("input", () => {
   leaveExample(); $("rowNote").hidden = true;
   cur()[id] = $(id).value;
+  if (lastPaste && (lastPaste.missing || []).includes(id)) drawColumns(!$("colGrid").hidden);
   if (id === "docs"){   // forget "received" for documents no longer listed
     const keys = new Set(BR.expandDocs(cur().docs, codes).map(d => d.key));
     cur().received = cur().received.filter(k => keys.has(k));

@@ -7,7 +7,7 @@ Copy a row from the Excel sheet (or many rows with the header row), press **Ctrl
 ## What it does
 
 - **One client or a whole list.** Paste many rows and work down the list. Each client is ticked when you open their email.
-- **Columns in any order.** BindReady works out which column is which from what's in it: emails, policy numbers, document codes, names. A header row helps but isn't needed, and unusual header names are fine. If it isn't sure, it says so, blocks the Ready stamp, and opens **Check columns** so you can pick the right one. Your fix is remembered (only the choice, never the client data).
+- **Columns in any order.** BindReady works out which column is which from what's in it: emails, policy numbers, document codes, names. A header row helps but isn't needed, and unusual header names are fine. It fills everything in by itself and learns your sheet's layout. If it had to guess between two look-alike columns it says which one it picked; open **Check columns** to change it. Your fix is remembered (only the choice, never the client data).
 - **Email types.** New policy, Reminder, Renewal, Endorsement and a Bangla version, all editable under Settings. You can add your own.
 - **Reminders ask only for what's missing.** Click a document when the client has sent it, and it's left out of the next email.
 - **Tips for the client.** Each document code can have a short tip ("Front and back, not expired") that appears under it in the email.

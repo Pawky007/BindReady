@@ -63,7 +63,9 @@ const STATUS_WORDS = new Set(["pending","done","sent","active","new","renewal","
 // A cell with any of these words is a note or a role, not a client's name.
 const NOT_NAME_WORDS = new Set(("owner driver drivers voicemail voice mail forward forwarded email emailed e-mail call called calling callback text texted sms whatsapp phone " +
   "left message msg vm no answer busy sent send reminder waiting pending done need needs needed renewal renew cancel cancelled canceled active new " +
-  "follow up policy insurance auto tlc to the in on by of for at with please asap today tomorrow yes not n/a").split(" "));
+  "follow up policy insurance auto tlc to the in on by of for at with please asap today tomorrow yes not n/a client spoke will wants waiting").split(" "));
+// Words that mean a cell is a document, even when it isn't one of the codes: "DMV ABSTRACT", "INS CARD".
+const DOC_WORDS = /\b(licen[cs]e|registration|reg|title|abstract|card|ins|insurance|certificate|cert|proof|copy|copies|inspection|photos?|pics?|id|passport|lease|utility bill|bank statement|statement|course|letter|form|report|record|mvr|declaration|dec page|ssn|ein|w-?9|receipt|invoice|tlc|ddc|dmv|dl|plate|vin|odometer|void check|cheque|diploma|medical|fingerprint|hack|medallion|base letter|lic)\b/i;
 const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december";
 // In "REG (In JAN)" the brackets hold a note, not a person.
 const PERSON_WORDS = /^(owner|owners|driver|drivers|co[- ]?owner|insured|applicant|spouse|wife|husband|son|daughter|father|mother|partner|both|all|client|customer|you)$/i;
@@ -303,7 +305,8 @@ function headerHint(cell){
   if (/\b(phone|mobile|cell|tel|telephone|contact no|date|dob|status|stage|premium|amount|price|address|zip|vin|notes?|remarks?|comments?|plate|year|make|model|effective|expiry|expiration|state|city)\b/.test(h)) return "ignore";
   return "";
 }
-function isHeaderRow(cells, codes){
+function isHeaderRow(cells, codesIn){
+  const codes = normalizeCodes(codesIn || DEFAULT_CODES);
   if (cells.some(c => /@/.test(String(c||"")))) return false;
   // headers don't hold policy numbers, dates, phone numbers, long numbers or document codes
   if (cells.some(c => {
@@ -319,7 +322,8 @@ function isHeaderRow(cells, codes){
 }
 
 // How much one cell looks like each field, 0 to 1. Returns null for an empty cell.
-function cellScores(raw, codes){
+function cellScores(raw, codesIn){
+  const codes = codesIn && typeof codesIn === "object" ? codesIn : {};
   const c = String(raw == null ? "" : raw).trim();
   if (!c) return null;
   const s = {name: 0, email: 0, ref: 0, type: 0, docs: 0};
@@ -340,15 +344,21 @@ function cellScores(raw, codes){
   if (/^[A-Z]{1,6}[-\s]?\d{4,}[A-Z0-9-]*$/i.test(c)) s.ref = .9;
   else if (!/\s/.test(c) && /^[A-Z0-9][A-Z0-9\-\/]{4,24}$/i.test(c) && (c.match(/\d/g) || []).length >= 4) s.ref = .5;
   const items = expandDocs(c, codes), known = items.filter(x => x.known).length;
+  // documents that aren't codes: "DMV ABSTRACT" (starts with a code), "INS CARD" (document words)
+  const docLike = items.filter(x => x.known || has(codes, String(x.written || "").split(/\s+/)[0].toUpperCase()) || DOC_WORDS.test(x.item)).length;
   if (known){
     const ratio = known / items.length;
     s.docs = ratio < .5 ? .3 : .5 + .3 * ratio + (items.length > 1 || /\(/.test(c) ? .15 : 0);
-  } else if (/[,;\n]/.test(c) && !s.ref) s.docs = .3;            // a list of things, codes or not
+  }
+  if (docLike && !s.ref){
+    const ratio = docLike / items.length;
+    s.docs = Math.max(s.docs, ratio < .5 ? .3 : .45 + .3 * ratio + (items.length > 1 || /\(/.test(c) ? .1 : 0));
+  } else if (!s.docs && /[,;\n]/.test(c) && !s.ref) s.docs = .3;  // a list of things, codes or not
   if (TYPE_RE.test(c)) s.type = .8;
   else if (known === 1 && items.length === 1 && !/\(/.test(c)) s.type = .3;
   if (!s.ref && !known && !TYPE_RE.test(c) && /^[A-Za-z][A-Za-z.'\- ]*$/.test(c) && !STATUS_WORDS.has(c.toLowerCase())){
     const words = c.toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.some(w => NOT_NAME_WORDS.has(w.replace(/[.']/g, "")))) s.name = .1;
+    if (words.some(w => NOT_NAME_WORDS.has(w.replace(/[.']/g, ""))) || docLike) s.name = .1;
     else s.name = words.length >= 2 && words.length <= 6 ? .75 : words.length === 1 ? .55 : .3;
   }
   return s;

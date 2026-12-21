@@ -47,7 +47,7 @@
   <section class="guide card" id="howto" aria-labelledby="guideTitle">
     <h2 id="guideTitle" class="sr-only">How it works</h2>
     <ol class="steps">
-      <li><span class="num">1</span><span><b>Copy</b> one row, or many rows with the header, in Excel</span></li>
+      <li><span class="num">1</span><span><b>Copy</b> one or more rows in Excel, with or without the header</span></li>
       <li><span class="num">2</span><span><b>Press Ctrl+V</b> on this page</span></li>
       <li><span class="num">3</span><span><b>Open in Gmail</b>, press Ctrl+V, then Send</span></li>
     </ol>
@@ -86,11 +86,19 @@
         <span class="paste-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5h6v1M9 10h6M9 14h6M9 18h3"/></svg></span>
         <span class="paste-text">
           <b>Paste rows from Excel</b>
-          <span>Press Ctrl+V anywhere on this page, or click here and paste. Include the header row once so BindReady learns your columns.</span>
+          <span>Press Ctrl+V anywhere on this page, or click here and paste. Columns can be in any order.</span>
         </span>
         <textarea id="rowPaste" rows="1" aria-label="Paste Excel rows here" placeholder="Paste here"></textarea>
       </label>
       <p class="filled" id="rowNote" hidden></p>
+      <div class="cols" id="colBox" hidden>
+        <div class="cols-head">
+          <p class="cols-sum" id="colSum"></p>
+          <button type="button" class="ghost small" id="colToggle" aria-expanded="false" aria-controls="colGrid">Check columns</button>
+        </div>
+        <p class="warn" id="colWarn" hidden></p>
+        <div class="col-grid" id="colGrid" hidden></div>
+      </div>
 
       <div class="fields">
         <div class="field"><label for="name">Client name</label><input id="name" autocomplete="off" placeholder="e.g. Fokrul Islam"></div>

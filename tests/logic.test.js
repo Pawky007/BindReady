@@ -50,19 +50,20 @@ test("header row is detected and mapped by name", () => {
                "1\tFokrul Islam\tTLC\tFPT022058\tfokrul@gmail.com\tDMV, REG\n" +
                "2\tJane Doe\tPersonal Auto\t12345678\tjane@x.com\tDL (OWNER)\n";
   const res = BR.readPaste(text, C, null);
-  assert.ok(res.header); assert.equal(res.clients.length, 2);
+  assert.ok(res.header); assert.equal(res.clients.length, 2); assert.deepEqual(res.unsure, []);
   assert.deepEqual(res.header.fields, ["", "name", "type", "ref", "email", "docs"]);
   assert.deepEqual(res.clients[0], {name: "Fokrul Islam", email: "fokrul@gmail.com", type: "TLC", ref: "FPT022058", docs: "DMV, REG"});
   // later, a single row without the header uses the saved layout
   const one = BR.readPaste("3\tAl Amin\tTLC\tFPT9\tal@x.com\tTLC (DRIVER)", C, res.header);
-  assert.ok(one.mapped); assert.equal(one.clients[0].ref, "FPT9"); assert.equal(one.clients[0].docs, "TLC (DRIVER)");
-  // a row that doesn't fit the saved layout falls back to guessing
+  assert.equal(one.clients[0].ref, "FPT9"); assert.equal(one.clients[0].docs, "TLC (DRIVER)"); assert.equal(one.clients[0].type, "TLC");
+  // a row with fewer columns still works, from what's in the cells
   const odd = BR.readPaste("Al Amin\tal@x.com\tDMV", C, res.header);
-  assert.equal(odd.mapped, false); assert.equal(odd.clients[0].email, "al@x.com");
+  assert.equal(odd.mapped, false); assert.equal(odd.clients[0].email, "al@x.com"); assert.equal(odd.clients[0].docs, "DMV");
 });
 
 test("data rows are not mistaken for a header", () => {
-  assert.equal(BR.detectHeader(["Fokrul Islam", "fokrul@gmail.com", "DMV, REG"]), null);
+  assert.equal(BR.isHeaderRow(["Fokrul Islam", "fokrul@gmail.com", "DMV, REG"]), false);
+  assert.equal(BR.isHeaderRow(["Name", "Pending", "Policy"]), true);
 });
 
 test("email: grouping, owner first, notes, bold", () => {

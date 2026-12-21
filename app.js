@@ -57,6 +57,7 @@ function evaluate(c){
   let msg = "";
   if (isExample) msg = "This is an example. Paste a client's row to start.";
   else if (!sig.trim()) msg = "Add your signature in Settings";
+  else if (lastPaste && lastPaste.unsure.length) msg = "Check the columns first";
   else if (!to) msg = "Add the client's email";
   else if (probs.length) msg = "Check the client's email";
   else if (!e.docs.length) msg = "Add the documents";
@@ -259,45 +260,112 @@ $("addCode").addEventListener("click", () => addCodeRow("", "", "", true));
 $("resetCodes").addEventListener("click", () => { codes = BR.normalizeCodes(BR.DEFAULT_CODES); store.set("codes2", codes); drawCodes(); render(); flash("Document codes reset"); });
 
 /* ---------- Excel columns ---------- */
-const COL_NAMES = {name:"Client name", email:"Email", ref:"Policy number", type:"Policy type", docs:"Documents"};
+// Only column names and corrections are saved, never what's in the cells.
+let colFixes = store.get("colFixes", null) || {byHeader: {}, byWidth: {}};
+let lastPaste = null;   // the rows just pasted, kept on the page only
+const FIELD_ORDER = ["name", "email", "ref", "type", "docs"];
 const colLetter = i => { let s = ""; i++; while (i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const fieldName = f => BR.FIELD_NAMES[f] || "Not used";
+const listWords = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+
 function drawColInfo(){
-  if (!colMap){
-    $("colInfo").textContent = "Not learned yet. Copy a block that includes the header row once, and BindReady will remember which column is which. Until then it guesses from what's in each cell.";
-    $("colForget").disabled = true; return;
-  }
-  const parts = colMap.fields.map((f, i) => f ? COL_NAMES[f] + " = column " + colLetter(i) + " (“" + colMap.headers[i] + "”)" : "").filter(Boolean);
-  $("colInfo").textContent = "Using your header row: " + parts.join("; ") + ".";
-  $("colForget").disabled = false;
+  const fixes = Object.entries(colFixes.byHeader || {}).map(([h, f]) => "“" + h + "” is " + fieldName(f).toLowerCase());
+  const widths = Object.keys(colFixes.byWidth || {}).length;
+  if (widths) fixes.push(widths === 1 ? "one layout without a header row" : widths + " layouts without a header row");
+  $("colInfo").textContent = fixes.length
+    ? "Your corrections: " + fixes.join("; ") + ". Everything else is worked out from what's in each column."
+    : "BindReady works out which column is which from what's in it, so the order doesn't matter. If it gets one wrong, fix it under Check columns after pasting and it will remember.";
+  $("colForget").disabled = !fixes.length && !colMap;
 }
-$("colForget").addEventListener("click", () => { colMap = null; store.del("colMap"); drawColInfo(); flash("Columns forgotten. BindReady will guess again."); });
+$("colForget").addEventListener("click", () => {
+  colMap = null; colFixes = {byHeader: {}, byWidth: {}};
+  store.del("colMap"); store.del("colFixes"); drawColInfo(); flash("Column corrections forgotten");
+});
+
+function drawColumns(open){
+  const box = $("colBox");
+  if (!lastPaste || !lastPaste.columns.length){ box.hidden = true; return; }
+  box.hidden = false;
+  const p = lastPaste;
+  const found = FIELD_ORDER.filter(f => p.fields.includes(f)).map(f => fieldName(f) + " " + colLetter(p.fields.indexOf(f)));
+  $("colSum").textContent = found.length ? "Columns used: " + listWords(found) + "." : "No columns matched yet.";
+  const unsure = p.unsure.map(f => fieldName(f).toLowerCase());
+  $("colWarn").hidden = !unsure.length;
+  $("colWarn").textContent = unsure.length ? "Check the columns. BindReady isn't sure which one is the " + listWords(unsure) + "." : "";
+  const show = open === undefined ? !!unsure.length : open;
+  $("colGrid").hidden = !show;
+  $("colToggle").setAttribute("aria-expanded", String(show));
+  $("colToggle").textContent = show ? "Hide columns" : "Check columns";
+  const grid = $("colGrid"); grid.textContent = "";
+  p.columns.forEach(c => {
+    if (c.empty && !c.field) return;
+    const cell = document.createElement("div");
+    cell.className = "col" + (c.field ? " used" : "") + (c.field && p.unsure.includes(c.field) ? " unsure" : "");
+    const id = "colpick-" + c.index;
+    cell.innerHTML = '<label class="col-top"><span class="col-letter"></span><span class="col-head"></span></label><span class="col-sample mono"></span><select></select>';
+    cell.querySelector(".col-top").htmlFor = id;
+    cell.querySelector(".col-letter").textContent = colLetter(c.index);
+    cell.querySelector(".col-head").textContent = c.header || "No header";
+    cell.querySelector(".col-sample").textContent = c.sample || "empty";
+    cell.querySelector(".col-sample").title = c.sample;
+    const sel = cell.querySelector("select"); sel.id = id;
+    for (const f of FIELD_ORDER.concat(["ignore"])){
+      const o = document.createElement("option"); o.value = f; o.textContent = fieldName(f === "ignore" ? "" : f); sel.appendChild(o);
+    }
+    sel.value = c.field || "ignore";
+    sel.addEventListener("change", () => setColumn(c.index, sel.value));
+    grid.appendChild(cell);
+  });
+}
+$("colToggle").addEventListener("click", () => drawColumns($("colGrid").hidden));
+
+function setColumn(i, f){
+  const p = lastPaste;
+  const fields = p.fields.slice();
+  if (f !== "ignore") fields.forEach((x, j) => { if (x === f && j !== i) fields[j] = ""; });
+  fields[i] = f === "ignore" ? "" : f;
+  const head = p.header ? String(p.header[i] || "").trim() : "";
+  if (head) colFixes.byHeader[BR.normHeader(head)] = f;           // remembered by the header's name
+  else colFixes.byWidth[p.width] = fields.map(x => x || "ignore");  // or by how many columns the row has
+  store.set("colFixes", colFixes); drawColInfo();
+  p.fields = fields;
+  p.columns.forEach(c => { c.field = fields[c.index]; if (c.index === i) c.forced = true; });
+  p.unsure = ["name", "email", "docs"].filter(x => !fields.includes(x));
+  const keepIdx = idx;
+  clients = BR.rowsToClients(p.rows, fields).map(r => Object.assign(blank(), r));
+  if (!clients.length) clients = [blank()];
+  idx = Math.min(keepIdx, clients.length - 1); fillFields(); render(); drawColumns(true);
+  flash("Column " + colLetter(i) + " is now " + fieldName(f === "ignore" ? "" : f).toLowerCase() + ". BindReady will remember this.");
+}
 
 /* ---------- paste from Excel ---------- */
 function fillFromPaste(raw){
   if (!String(raw).trim()) return;
-  const res = BR.readPaste(raw, codes, colMap);
-  if (res.header){ colMap = res.header; store.set("colMap", colMap); drawColInfo(); }
+  const res = BR.readPaste(raw, codes, {fixes: colFixes, layout: colMap});
+  if (res.header && res.header.fields.length){ colMap = res.header; store.set("colMap", {headers: [], fields: res.header.fields}); drawColInfo(); }
   const note = $("rowNote");
   note.hidden = false;
   $("rowPaste").value = "";
   if (!res.clients.length){
+    lastPaste = null; drawColumns();
     note.classList.add("bad");
     note.textContent = res.header ? "Got the header row, but no clients under it. Copy the header together with the client rows." : "That didn't look like a client row. Type the details below instead.";
     return;
   }
   isExample = false;
+  lastPaste = {rows: res.rows, header: res.header ? res.header.headers : null, fields: res.fields, columns: res.columns, unsure: res.unsure, width: res.width};
   clients = res.clients.map(r => Object.assign(blank(), r));
   idx = 0; fillFields();
   note.classList.remove("bad");
-  const how = res.mapped ? " using your header row" : "";
   if (clients.length > 1){
-    note.textContent = "✓ Found " + clients.length + " clients" + how + ". Work down the list; each one is ticked when you open its email.";
+    note.textContent = "✓ Found " + clients.length + " clients. Work down the list; each one is ticked when you open its email.";
   } else {
     const c = clients[0], filled = [];
     if (c.name) filled.push("name"); if (c.email) filled.push("email"); if (c.ref) filled.push("policy number");
     if (c.type) filled.push("policy type"); if (c.docs) filled.push("documents");
-    note.textContent = "✓ Filled in " + filled.join(", ") + how + (filled.length < 4 ? ". Add anything missing below." : ".");
+    note.textContent = "✓ Filled in " + listWords(filled) + (filled.length < 4 ? ". Add anything missing below." : ".");
   }
+  drawColumns();
   render();
 }
 $("rowPaste").addEventListener("input", () => { const v = $("rowPaste").value; if (/[\t\n]/.test(v)) fillFromPaste(v); });
@@ -322,7 +390,7 @@ document.addEventListener("paste", e => {
   render();
 }));
 function newClient(){
-  clients = [blank()]; idx = 0; leaveExample(); fillFields(); $("rowNote").hidden = true; render();
+  clients = [blank()]; idx = 0; lastPaste = null; drawColumns(); leaveExample(); fillFields(); $("rowNote").hidden = true; render();
   $("rowPaste").focus(); flash("Ready for the next client. Press Ctrl+V to paste their row.");
 }
 $("clearBtn").addEventListener("click", newClient);

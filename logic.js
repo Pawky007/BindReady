@@ -258,96 +258,161 @@ function parseExcelRows(text){
 }
 function parseExcelRow(text){ return parseExcelRows(text)[0] || []; }
 
-// Header names → fields. The order matters: "Client Email" is email, "Policy Type" is type.
-const HEADER_RULES = [
-  ["email", /e-?mail/i],
-  ["docs",  /\b(docs?|documents?|required|missing|needed)\b/i],
-  ["type",  /\b(type|coverage|line of business|lob|product)\b/i],
-  ["ref",   /\b(policy|pol|ref|reference|quote|binder)\b|#/i],
-  ["name",  /\b(name|client|insured|customer|owner|applicant)\b/i]
-];
-function headerField(cell){
-  const c = String(cell||"").trim();
-  if (!c || c.length > 40 || /@/.test(c) || /\d{4,}/.test(c)) return "";
-  for (const [f, re] of HEADER_RULES) if (re.test(c)) return f;
+/* ---------- which column is which ----------
+   Every column is scored for every field by what's in it (an email has @, documents are known codes,
+   a policy number has letters then digits...). Header names, if any, only add hints. Each field then
+   goes to its best column, so the order of the columns doesn't matter. A correction the person makes
+   is remembered by header name (or by row width when there's no header) and always wins. */
+const FIELDS = ["email", "docs", "ref", "name", "type"];           // also the order used to break ties
+const FIELD_NAMES = {name: "Client name", email: "Email", ref: "Policy number", type: "Policy type", docs: "Documents"};
+const TYPE_RE = /^(tlc|personal(\s+auto)?|private(\s+auto)?|commercial(\s+auto)?|livery|black\s*car|for[-\s]?hire|fhv|auto|car|home(owners?)?|renters?|bop|gl|general\s+liability|workers?\s*comp(ensation)?|umbrella|motorcycle|limo(usine)?|taxi|medallion|yellow\s*cab|ride\s*share|uber|lyft)$/i;
+
+function normHeader(s){ return String(s||"").toLowerCase().replace(/[^a-z0-9#]+/g, " ").trim(); }
+
+// What a header name suggests: a field, "ignore", or "" when it says nothing.
+function headerHint(cell){
+  const h = normHeader(cell);
+  if (!h || h.length > 40 || /@/.test(String(cell))) return "";
+  if (/^(#|no|nos|sl|sn|s n|sr|sr no|sl no|serial|serial no|row|id)$/.test(h)) return "ignore";
+  if (/\be ?mail\b|\bemail|mail address|^mail$/.test(h)) return "email";
+  if (/\b(docs?|documents?|required|requirements?|missing|needed|need|pending|outstanding|checklist|items)\b/.test(h)) return "docs";
+  if (/\b(agent|producer|csr|broker|rep|staff|assigned|handled|processor|underwriter)\b/.test(h)) return "ignore";
+  if (/\b(type|coverage|lob|line|product|class|use|plan)\b/.test(h)) return "type";
+  if (/\b(policy|pol|ref|reference|quote|binder|contract|certificate|cert)\b|#/.test(h)) return "ref";
+  if (/\b(name|client|insured|customer|applicant|holder|owner|person)\b/.test(h)) return "name";
+  if (/\b(phone|mobile|cell|tel|telephone|contact no|date|dob|status|stage|premium|amount|price|address|zip|vin|notes?|remarks?|comments?|plate|year|make|model|effective|expiry|expiration|state|city)\b/.test(h)) return "ignore";
   return "";
 }
-// Returns the field for each column if this row looks like a header row, otherwise null.
-function detectHeader(cells){
-  const used = new Set();
-  const fields = cells.map(c => { const f = headerField(c); if (!f || used.has(f)) return ""; used.add(f); return f; });
-  return used.size >= 2 && (used.has("email") || used.has("name")) ? fields : null;
+function isHeaderRow(cells){
+  if (cells.some(c => /@/.test(String(c||"")))) return false;
+  const hints = cells.map(headerHint);
+  const real = hints.filter(h => h && h !== "ignore").length, ign = hints.filter(h => h === "ignore").length;
+  return real >= 2 || (real >= 1 && ign >= 1);
 }
+
+// How much one cell looks like each field, 0 to 1. Returns null for an empty cell.
+function cellScores(raw, codes){
+  const c = String(raw == null ? "" : raw).trim();
+  if (!c) return null;
+  const s = {name: 0, email: 0, ref: 0, type: 0, docs: 0};
+  if (/@/.test(c)){
+    const em = cleanEmails(c);
+    s.email = em && splitEmails(em).every(a => EMAIL_RE.test(a)) ? 1 : em ? .8 : .3;
+    return s;
+  }
+  const d = c.replace(/\.0$/, "");
+  if (/^\d+$/.test(d)){                                          // only digits
+    if ((d.length >= 6 && d.length <= 9) || d.length >= 12) s.ref = .6;
+    else if (d.length === 10 || d.length === 11) s.ref = .1;     // probably a phone number
+    return s;
+  }
+  if (/^\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}$/.test(c)) return s;  // date
+  if (/^\+?1?[\s.\-]?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(\s*(x|ext\.?)\s*\d+)?$/i.test(c)) return s;   // phone
+  if (/^[$€£৳]?\s?[\d,]+(\.\d+)?$/.test(c)) return s;             // money
+  if (/^[A-Z]{1,6}[-\s]?\d{4,}[A-Z0-9-]*$/i.test(c)) s.ref = .9;
+  else if (!/\s/.test(c) && /^[A-Z0-9][A-Z0-9\-\/]{4,24}$/i.test(c) && (c.match(/\d/g) || []).length >= 4) s.ref = .5;
+  const items = expandDocs(c, codes), known = items.filter(x => x.known).length;
+  if (known){
+    const ratio = known / items.length;
+    s.docs = ratio < .5 ? .3 : .5 + .3 * ratio + (items.length > 1 || /\(/.test(c) ? .15 : 0);
+  } else if (/[,;\n]/.test(c) && !s.ref) s.docs = .3;            // a list of things, codes or not
+  if (TYPE_RE.test(c)) s.type = .8;
+  else if (known === 1 && items.length === 1 && !/\(/.test(c)) s.type = .3;
+  if (!s.ref && !known && !TYPE_RE.test(c) && /^[A-Za-z][A-Za-z.'\- ]*$/.test(c) && !STATUS_WORDS.has(c.toLowerCase())){
+    const words = c.split(/\s+/).filter(Boolean).length;
+    s.name = words >= 2 && words <= 6 ? .75 : words === 1 ? .55 : .3;
+  }
+  return s;
+}
+
+// rows: data rows; header: header cells or null; fixes: {byHeader:{}, byWidth:{}}; layout: an earlier header layout {fields}
+function assignColumns(rows, header, codesIn, fixes, layout){
+  const codes = normalizeCodes(codesIn);
+  const width = Math.max(header ? header.length : 0, ...rows.map(r => r.length));
+  const cols = [];
+  for (let i = 0; i < width; i++){
+    const vals = rows.map(r => String(r[i] == null ? "" : r[i]).trim());
+    const filled = vals.filter(Boolean);
+    const sc = {name: 0, email: 0, ref: 0, type: 0, docs: 0};
+    let n = 0;
+    for (const v of filled){ const s = cellScores(v, codes); if (!s) continue; n++; for (const f of FIELDS) sc[f] += s[f]; }
+    if (n) for (const f of FIELDS) sc[f] /= n;
+    // client names are different on every row; an agent's name repeats
+    if (filled.length >= 3){
+      const uniq = new Set(filled.map(v => v.toLowerCase())).size / filled.length;
+      if (uniq < .7) sc.name *= .4;
+    }
+    const head = header ? String(header[i] || "").trim() : "";
+    const hint = head ? headerHint(head) : "";
+    if (hint === "ignore") for (const f of FIELDS) sc[f] = Math.max(0, sc[f] - .45);
+    else if (hint) sc[hint] = sc[hint] + (n ? .5 : 0);            // a header only helps a column that has something in it
+    if (!header && layout && Array.isArray(layout.fields) && layout.fields[i] && layout.fields.length === width && layout.fields[i] !== "ignore" && n) sc[layout.fields[i]] += .35;
+    let forced = "";
+    if (fixes){
+      if (head && fixes.byHeader && Object.prototype.hasOwnProperty.call(fixes.byHeader, normHeader(head))) forced = fixes.byHeader[normHeader(head)];
+      else if (!header && fixes.byWidth && Array.isArray(fixes.byWidth[width])) forced = fixes.byWidth[width][i] || "ignore";
+    }
+    if (forced){ for (const f of FIELDS) sc[f] = f === forced ? 9 : 0; }
+    cols.push({index: i, header: head, sample: filled[0] || "", scores: sc, forced: !!forced, empty: !filled.length});
+  }
+  // best score first; each field and each column used once
+  const cand = [];
+  for (const c of cols) for (const f of FIELDS) if (c.scores[f] >= .3) cand.push({c, f, s: c.scores[f]});
+  cand.sort((a, b) => b.s - a.s || FIELDS.indexOf(a.f) - FIELDS.indexOf(b.f) || a.c.index - b.c.index);
+  const fields = new Array(width).fill(""), used = new Set(), score = {};
+  for (const {c, f, s} of cand){
+    if (used.has(f) || fields[c.index]) continue;
+    fields[c.index] = f; used.add(f); score[f] = s;
+  }
+  cols.forEach(c => { c.field = fields[c.index]; });
+  // what to ask the person to check: a missing email or documents column, or a weak guess
+  const unsure = [];
+  for (const f of ["name", "email", "docs"]) if (!used.has(f)) unsure.push(f);
+  for (const f of used){
+    const mine = cols.find(c => c.field === f);
+    if (mine.forced) continue;
+    if (score[f] < .55) unsure.push(f);
+    // another column looks just as much like this field: two names side by side, say
+    else if (cols.some(c => c !== mine && !c.forced && c.scores[f] >= .3 && score[f] - c.scores[f] < .1)) unsure.push(f);
+  }
+  return {fields, columns: cols, unsure: [...new Set(unsure)], width};
+}
+
 function mapRow(cells, fields){
   const r = {name:"", email:"", type:"", ref:"", docs:""};
-  fields.forEach((f, i) => { if (f && !r[f]) r[f] = String(cells[i]||"").trim(); });
+  fields.forEach((f, i) => { if (f && f !== "ignore" && !r[f]) r[f] = String(cells[i] == null ? "" : cells[i]).trim(); });
   if (r.email) r.email = cleanEmails(r.email) || r.email;
+  if (r.ref) r.ref = r.ref.replace(/\.0$/, "");
   return r;
 }
-// A saved column layout fits if the row is about as wide and the email column has an email in it.
-function fitsSaved(cells, saved){
-  if (!saved || !Array.isArray(saved.fields)) return false;
-  const last = saved.fields.reduce((m, f, i) => f ? i : m, -1);
-  if (last < 0 || cells.length <= last || cells.length > saved.fields.length + 1) return false;
-  const e = saved.fields.indexOf("email");
-  return e < 0 || /@/.test(cells[e] || "");
+function rowsToClients(rows, fields){
+  return rows.map(cells => mapRow(cells, fields)).filter(r => r.name || r.email || r.docs);
 }
 
-// Guess which cell is which when there is no header row.
-function classifyRow(cells, codesIn){
-  const codes = normalizeCodes(codesIn);
-  const r = {name:"", email:"", type:"", ref:"", docs:""};
-  const rest = [];
-  for (const raw of cells){
-    const c = String(raw||"").trim();
-    if (!c) continue;
-    if (!r.email && /@/.test(c) && !/\s{2,}/.test(c)){
-      const em = cleanEmails(c);
-      if (em){ r.email = em; continue; }
-    }
-    const digits = c.replace(/\.0$/, "");
-    if (/^\d+$/.test(digits)){
-      if (digits.length <= 4) continue;                                   // row number
-      if (digits.length === 10 || digits.length === 11) continue;         // phone
-      if (!r.ref){ r.ref = digits; continue; }                            // policy number made of digits only
-      continue;
-    }
-    if (/^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(c)) continue;         // date
-    if (/\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]\d{4}/.test(c) && !/[a-z]{3,}/i.test(c.replace(/ext/i,""))) continue; // phone
-    if (!r.ref && /^[A-Z]{2,6}[-\s]?\d{4,}[A-Z0-9-]*(\s*\(.*\))?$/i.test(c)){ r.ref = c; continue; }
-    rest.push(c);
-  }
-  // Documents: the cell with the most known codes, where most of its items are codes. Ties go to the later column.
-  let best = -1, bestScore = 0;
-  rest.forEach((c, i) => {
-    const items = expandDocs(c, codes);
-    const known = items.filter(d => d.known).length;
-    if (known && known * 2 >= items.length && known >= bestScore){ best = i; bestScore = known; }
-  });
-  if (best >= 0) r.docs = rest.splice(best, 1)[0];
-  const isStatus = c => STATUS_WORDS.has(c.toLowerCase());
-  const looksLikeName = c => /^[A-Za-z][A-Za-z.'\- ]*$/.test(c) && !isStatus(c);
-  const ni = rest.findIndex(looksLikeName);
-  if (ni >= 0) r.name = rest.splice(ni, 1)[0];
-  else if (rest.length) r.name = rest.shift();
-  r.type = rest.find(c => !isStatus(c)) || "";
-  return r;
-}
-
-// Everything that was pasted → a list of clients.
-function readPaste(text, codes, saved){
-  const rows = parseExcelRows(text);
-  const res = {clients: [], header: null, mapped: false, rows: rows.length};
-  if (!rows.length) return res;
-  let fields = detectHeader(rows[0]), start = 0;
-  if (fields){ start = 1; res.header = {headers: rows[0].slice(), fields}; }
-  else if (fitsSaved(rows[0], saved)) fields = saved.fields;
-  res.mapped = !!fields;
-  for (const cells of rows.slice(start)){
-    const r = fields ? mapRow(cells, fields) : classifyRow(cells, codes);
-    if (r.name || r.email || r.docs) res.clients.push(r);
-  }
+// Everything that was pasted → columns and a list of clients.
+// opts: {fixes, layout}. For older callers, a plain {headers, fields} layout also works.
+function readPaste(text, codes, opts){
+  if (opts && Array.isArray(opts.fields)) opts = {layout: opts};
+  opts = opts || {};
+  const all = parseExcelRows(text);
+  const res = {clients: [], header: null, mapped: false, rows: [], fields: [], columns: [], unsure: [], width: 0};
+  if (!all.length) return res;
+  let rows = all, headerCells = null;
+  if (isHeaderRow(all[0])){ headerCells = all[0]; rows = all.slice(1); }
+  res.rows = rows;
+  if (!rows.length){ res.header = {headers: headerCells, fields: []}; return res; }
+  const a = assignColumns(rows, headerCells, codes, opts.fixes, opts.layout);
+  Object.assign(res, {fields: a.fields, columns: a.columns, unsure: a.unsure, width: a.width});
+  if (headerCells) res.header = {headers: headerCells.slice(), fields: a.fields.slice()};
+  res.mapped = !!headerCells || a.columns.some(c => c.forced);
+  res.clients = rowsToClients(rows, a.fields);
   return res;
+}
+
+// One row with no header: which cell is which.
+function classifyRow(cells, codes){
+  const a = assignColumns([cells], null, codes, null, null);
+  return mapRow(cells, a.fields);
 }
 
 /* ---------- settings file ---------- */
@@ -378,7 +443,7 @@ function validateSettings(obj){
 const api = {DEFAULT_CODES, DEFAULT_BODY, DEFAULT_TEMPLATES, OLD_DEFAULT_SUBJECT, PLACEHOLDERS, TYPO_DOMAINS, EMAIL_RE,
   titleCase, escHtml, normalizeCodes, splitTopLevel, expandDocs, groupDocLines, fillTemplate, leftoverPlaceholders,
   hasDocumentsSlot, parseISODate, toISODate, addDays, formatDate, buildEmail, splitEmails, cleanEmails, emailProblems,
-  parseExcelRows, parseExcelRow, headerField, detectHeader, mapRow, fitsSaved, classifyRow, readPaste,
+  parseExcelRows, parseExcelRow, FIELDS, FIELD_NAMES, normHeader, headerHint, isHeaderRow, cellScores, assignColumns, mapRow, rowsToClients, classifyRow, readPaste,
   cleanTemplates, validateSettings};
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 else root.BR = api;

@@ -156,7 +156,7 @@ function renderList(){
     const state = c.sentAt ? "Emailed " + c.sentAt : (r.msg || "Ready");
     b.innerHTML = '<span class="cnum"></span><span class="cname"></span><span class="cmail mono"></span><span class="cstate"><span class="dot" aria-hidden="true"></span><span class="ctext"></span></span>';
     b.querySelector(".cnum").textContent = String(i + 1);
-    b.querySelector(".cname").textContent = BR.titleCase(c.name) || "No name";
+    b.querySelector(".cname").textContent = BR.clientName(c.name) || "No name";
     b.querySelector(".cmail").textContent = c.email || "No email";
     b.querySelector(".ctext").textContent = state;
     b.addEventListener("click", () => select(i));
@@ -434,19 +434,30 @@ async function copyText(t, label){
     flash(ok ? label + " copied" : "Couldn't copy. Select the text and copy it by hand.");
   }
 }
-// Copies formatted text (bold kept) synchronously, so it works right before Gmail opens in a new tab.
-function copyRich(html){
-  const box = document.createElement("div");
-  box.contentEditable = "true";
-  box.style.cssText = "position:fixed;left:-9999px;top:0;white-space:normal;font-family:Arial,sans-serif;font-size:14px;color:#000;background:#fff";
-  box.innerHTML = html;
-  document.body.appendChild(box);
-  const sel = window.getSelection(), range = document.createRange();
-  range.selectNodeContents(box); sel.removeAllRanges(); sel.addRange(range);
-  let ok = false; try { ok = document.execCommand("copy"); } catch(_){}
-  sel.removeAllRanges(); box.remove();
+// Puts exactly our email (bold, tips indented) on the clipboard, synchronously, so it works right before Gmail
+// opens in a new tab. The browser's own copy would add the page's fonts, sizes and colours, which Gmail then changes.
+function copyRich(html, text){
+  let ok = false;
+  const onCopy = e => { e.clipboardData.setData("text/html", html); e.clipboardData.setData("text/plain", text || ""); e.preventDefault(); ok = true; };
+  document.addEventListener("copy", onCopy, true);
+  try { document.execCommand("copy"); } catch(_){}
+  document.removeEventListener("copy", onCopy, true);
   return ok;
 }
+// Selecting the email in the preview and pressing Ctrl+C copies the same clean version.
+$("oBody").addEventListener("copy", e => {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed || !e.clipboardData) return;
+  const all = $("oBody").innerText.replace(/\s+/g, "").length, got = sel.toString().replace(/\s+/g, "").length;
+  let html = current.html, text = current.body;
+  if (got < all * .8){    // only part of it: copy that part, still without the page's styling
+    const box = document.createElement("div"); box.appendChild(sel.getRangeAt(0).cloneContents());
+    html = '<div dir="ltr">' + box.innerHTML + "</div>"; text = sel.toString();
+  }
+  e.clipboardData.setData("text/html", html); e.clipboardData.setData("text/plain", text);
+  e.preventDefault();
+  flash("Copied. Paste it into Gmail with Ctrl+V.");
+});
 
 /* ---------- opening the email ---------- */
 // Only ticks the client in the current list. Nothing is saved: the next paste or a reload clears it.
@@ -455,7 +466,7 @@ function recordOpened(){
   cur().sentAt = today().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 }
 function onGmail(){
-  const ok = copyRich(current.html);
+  const ok = copyRich(current.html, current.body);
   $("gmailBtn").href = ok ? current.gmailBare : current.gmailPlain;   // runs before the link opens
   recordOpened(); render();
   $("gmailBtn").href = ok ? current.gmailBare : current.gmailPlain;
@@ -468,7 +479,7 @@ $("mailtoBtn").addEventListener("click", () => { recordOpened(); render(); flash
 document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => {
   const k = b.dataset.copy;
   if (k === "subject") copyText(current.subject, "Subject");
-  if (k === "body"){ if (copyRich(current.html)) flash("Email copied with bold. Paste it into your email."); else copyText(current.body, "Email text"); }
+  if (k === "body"){ if (copyRich(current.html, current.body)) flash("Email copied with bold. Paste it into your email."); else copyText(current.body, "Email text"); }
   if (k === "to") copyText(current.to || "", "Client email");
 }));
 

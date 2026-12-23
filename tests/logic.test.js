@@ -122,3 +122,20 @@ test("settings file is checked", () => {
 test("email typos", () => {
   assert.deepEqual(BR.emailProblems("a@gmial.com"), ["a@gmial.com looks like a typo. Did you mean @gmail.com?"]);
 });
+
+test("names written Last, First", () => {
+  assert.equal(BR.clientName("SHARMA, KIRAN"), "Kiran Sharma");
+  assert.equal(BR.clientName("singh mandeep"), "Singh Mandeep");
+  const r = BR.classifyRow(["Sharma, Kiran", "kiran@gmail.com", "B810143", "REG (OWNER), TITLE (OWNER), DDC (DRIVER)"], C);
+  assert.equal(r.name, "Sharma, Kiran"); assert.equal(r.docs, "REG (OWNER), TITLE (OWNER), DDC (DRIVER)");
+  const e = BR.buildEmail({name: r.name, docs: r.docs}, C);
+  assert.match(e.body, /^Dear Kiran Sharma,/); assert.equal(e.lines[0].text, "Vehicle Registration, Vehicle Title for Kiran Sharma");
+});
+
+test("copied email is plain Gmail-style HTML", () => {
+  const codes = Object.assign({}, C, {REG: {name: "Vehicle Registration", note: "Not the windshield part"}});
+  const e = BR.buildEmail({name: "a", docs: "REG (OWNER), DDC (DRIVER)", sig: "Abrar"}, codes);
+  assert.doesNotMatch(e.bodyHtml, /font-|line-height|white-space|<br>[^<]/);
+  assert.match(e.bodyHtml, /<div><b>Vehicle Registration for A<\/b><\/div><blockquote style="margin:0px 0px 0px 40px;border:none;padding:0px"><div><span style="color:#5f6368">– Vehicle Registration: Not the windshield part<\/span><\/div><\/blockquote><div><b>Defensive Driving Course \(DDC\) for your driver<\/b><\/div>/);
+  assert.match(e.bodyHtml, /<div>Best Regards,<\/div><div>Abrar<\/div><\/div>$/);
+});

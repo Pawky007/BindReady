@@ -195,8 +195,8 @@ button.chip:hover{border-color:var(--accent);color:var(--accent);background:var(
 .mail-head{padding-right:150px}   /* room for the stamp */
 .mbody{font-family:var(--f-mail);font-size:14px;line-height:1.5;color:var(--ink);padding-top:18px;overflow-wrap:anywhere;min-height:220px;max-height:58vh;overflow:auto}
 /* tips: the same grey Gmail shows; lighter in dark mode so they stay readable */
-:root[data-theme="dark"] .mbody span[style]{color:var(--muted)!important}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .mbody span[style]{color:var(--muted)!important}}
+:root[data-theme="dark"] .mbody span[style^="color"]{color:var(--muted)!important}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .mbody span[style^="color"]{color:var(--muted)!important}}
 
 /* the stamp */
 .stamp{position:absolute;top:18px;right:22px;z-index:1;pointer-events:none;
@@ -301,3 +301,9 @@ button:disabled:hover{border-color:var(--line-strong);background:var(--paper)}
 .col-sample{font-size:.76rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .col select{padding:5px 28px 5px 8px;font-size:.84rem}
 .col:not(.used) select{color:var(--muted)}
+
+/* the tip highlight, as it appears in the email */
+.tip-mark{background:#ffff00;color:#202124;padding:0 2px;border-radius:2px}
+.coderow .n:not(:placeholder-shown){background:#fffbcc;color:#202124}
+:root[data-theme="dark"] .coderow .n:not(:placeholder-shown){background:#3a3510;color:var(--ink)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .coderow .n:not(:placeholder-shown){background:#3a3510;color:var(--ink)}}

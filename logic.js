@@ -249,10 +249,11 @@ function buildEmail(f, codes){
 // and Gmail's own indent for the tips. No fonts or sizes, so pasted text looks like text typed in Gmail.
 const TIP_INDENT = '<blockquote style="margin:0px 0px 0px 40px;border:none;padding:0px">';
 const TIP_COLOR = "#5f6368";
+const TIP_HIGHLIGHT = "background-color:rgb(255,255,0);color:rgb(32,33,36)";   // what Gmail's own yellow highlight writes
 function gmailHtml(filled, token, lines){
   const line = t => t.trim() === "" ? "<div><br></div>" : "<div>" + escHtml(t) + "</div>";
   const docs = lines.map(l => "<div><b>" + escHtml(l.text) + "</b></div>" +
-    (l.notes.length ? TIP_INDENT + l.notes.map(n => '<div><span style="color:' + TIP_COLOR + '">– ' + escHtml(n.base + ": " + n.note) + "</span></div>").join("") + "</blockquote>" : "")).join("");
+    (l.notes.length ? TIP_INDENT + l.notes.map(n => '<div><span style="color:' + TIP_COLOR + '">– ' + escHtml(n.base) + ': </span><span style="' + TIP_HIGHLIGHT + '">' + escHtml(n.note) + "</span></div>").join("") + "</blockquote>" : "")).join("");
   const out = String(filled).split("\n").map(t => {
     if (t.trim() === token) return docs;
     if (t.includes(token)) return t.split(token).map(x => x.trim() ? line(x) : "").join(docs);

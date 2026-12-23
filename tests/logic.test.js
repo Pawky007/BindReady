@@ -136,6 +136,6 @@ test("copied email is plain Gmail-style HTML", () => {
   const codes = Object.assign({}, C, {REG: {name: "Vehicle Registration", note: "Not the windshield part"}});
   const e = BR.buildEmail({name: "a", docs: "REG (OWNER), DDC (DRIVER)", sig: "Abrar"}, codes);
   assert.doesNotMatch(e.bodyHtml, /font-|line-height|white-space|<br>[^<]/);
-  assert.match(e.bodyHtml, /<div><b>Vehicle Registration for A<\/b><\/div><blockquote style="margin:0px 0px 0px 40px;border:none;padding:0px"><div><span style="color:#5f6368">– Vehicle Registration: Not the windshield part<\/span><\/div><\/blockquote><div><b>Defensive Driving Course \(DDC\) for your driver<\/b><\/div>/);
+  assert.match(e.bodyHtml, /<div><b>Vehicle Registration for A<\/b><\/div><blockquote style="margin:0px 0px 0px 40px;border:none;padding:0px"><div><span style="color:#5f6368">– Vehicle Registration: <\/span><span style="background-color:rgb\(255,255,0\);color:rgb\(32,33,36\)">Not the windshield part<\/span><\/div><\/blockquote><div><b>Defensive Driving Course \(DDC\) for your driver<\/b><\/div>/);
   assert.match(e.bodyHtml, /<div>Best Regards,<\/div><div>Abrar<\/div><\/div>$/);
 });

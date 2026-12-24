@@ -87,6 +87,11 @@ function titleCase(s){
 }
 function escHtml(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
+// "SHARMA, KIRAN" → "Kiran Sharma"; other names just get capitals fixed.
+function clientName(s){
+  const m = String(s||"").trim().match(/^([^,]+),\s*([^,]+)$/);
+  return titleCase(m ? m[2] + " " + m[1] : s);
+}
 // Codes can be stored the old way ("REG": "Vehicle Registration") or the new way ("REG": {name, note}).
 function normalizeCodes(obj){
   const out = {};
@@ -202,7 +207,7 @@ function buildEmail(f, codes){
   const received = new Set((f.received || []).map(x => String(x).toLowerCase()));
   const pending = docs.filter(d => !received.has(d.key));
   const policy = String(f.ref||"").trim();
-  const name = titleCase(f.name);
+  const name = clientName(f.name);
   let lines;
   if (!docs.length) lines = [{text: "(add the required documents)", notes: []}];
   else if (!pending.length) lines = [{text: "(all documents received)", notes: []}];
@@ -235,11 +240,26 @@ function buildEmail(f, codes){
 
   const parts = filled.split(TOKEN);
   const plainDocs = lines.map(l => [l.text].concat(l.notes.map(n => "   - " + n.base + ": " + n.note)).join("\n")).join("\n");
-  const htmlDocs = lines.map(l => "<b>" + escHtml(l.text) + "</b>" +
-    l.notes.map(n => '<br><span style="color:#555">&nbsp;&nbsp;&nbsp;– ' + escHtml(n.base + ": " + n.note) + "</span>").join("")).join("<br>");
   const body = parts.join(plainDocs);
-  const bodyHtml = parts.map(p => escHtml(p).replace(/\n/g, "<br>")).join(htmlDocs);
+  const bodyHtml = gmailHtml(filled, TOKEN, lines);
   return {subject, body, bodyHtml, lines, docs, pending, leftovers, hasDocsSlot: hasDocumentsSlot(bodyTpl)};
+}
+
+// The email as Gmail writes it itself: one <div> per line, <div><br></div> for an empty line, <b> for bold,
+// and Gmail's own indent for the tips. No fonts or sizes, so pasted text looks like text typed in Gmail.
+const TIP_INDENT = '<blockquote style="margin:0px 0px 0px 40px;border:none;padding:0px">';
+const TIP_COLOR = "#5f6368";
+const TIP_HIGHLIGHT = "background-color:rgb(255,255,0);color:rgb(32,33,36)";   // what Gmail's own yellow highlight writes
+function gmailHtml(filled, token, lines){
+  const line = t => t.trim() === "" ? "<div><br></div>" : "<div>" + escHtml(t) + "</div>";
+  const docs = lines.map(l => "<div><b>" + escHtml(l.text) + "</b></div>" +
+    (l.notes.length ? TIP_INDENT + l.notes.map(n => '<div><span style="color:' + TIP_COLOR + '">– ' + escHtml(n.base) + ': </span><span style="' + TIP_HIGHLIGHT + '">' + escHtml(n.note) + "</span></div>").join("") + "</blockquote>" : "")).join("");
+  const out = String(filled).split("\n").map(t => {
+    if (t.trim() === token) return docs;
+    if (t.includes(token)) return t.split(token).map(x => x.trim() ? line(x) : "").join(docs);
+    return line(t);
+  }).join("");
+  return '<div dir="ltr">' + out + "</div>";
 }
 
 /* ---------- emails ---------- */
@@ -356,8 +376,10 @@ function cellScores(raw, codesIn){
   } else if (!s.docs && /[,;\n]/.test(c) && !s.ref) s.docs = .3;  // a list of things, codes or not
   if (TYPE_RE.test(c)) s.type = .8;
   else if (known === 1 && items.length === 1 && !/\(/.test(c)) s.type = .3;
-  if (!s.ref && !known && !TYPE_RE.test(c) && /^[A-Za-z][A-Za-z.'\- ]*$/.test(c) && !STATUS_WORDS.has(c.toLowerCase())){
-    const words = c.toLowerCase().split(/\s+/).filter(Boolean);
+  const nameShape = /^[A-Za-z][A-Za-z.'\- ]*(,\s*[A-Za-z][A-Za-z.'\- ]*)?$/.test(c);   // "Kiran Sharma" or "Sharma, Kiran"
+  if (nameShape && s.docs <= .3 && !docLike) s.docs = 0;
+  if (!s.ref && !known && !TYPE_RE.test(c) && nameShape && !STATUS_WORDS.has(c.toLowerCase())){
+    const words = c.toLowerCase().replace(/,/g, " ").split(/\s+/).filter(Boolean);
     if (words.some(w => NOT_NAME_WORDS.has(w.replace(/[.']/g, ""))) || docLike) s.name = .1;
     else s.name = words.length >= 2 && words.length <= 6 ? .75 : words.length === 1 ? .55 : .3;
   }
@@ -483,7 +505,7 @@ function validateSettings(obj){
 }
 
 const api = {DEFAULT_CODES, DEFAULT_BODY, DEFAULT_TEMPLATES, OLD_DEFAULT_SUBJECT, PLACEHOLDERS, TYPO_DOMAINS, EMAIL_RE,
-  titleCase, escHtml, normalizeCodes, splitTopLevel, expandDocs, groupDocLines, fillTemplate, leftoverPlaceholders,
+  titleCase, clientName, escHtml, normalizeCodes, splitTopLevel, expandDocs, groupDocLines, fillTemplate, leftoverPlaceholders,
   hasDocumentsSlot, parseISODate, toISODate, addDays, formatDate, buildEmail, splitEmails, cleanEmails, emailProblems,
   parseExcelRows, parseExcelRow, FIELDS, FIELD_NAMES, normHeader, headerHint, isHeaderRow, cellScores, assignColumns, mapRow, rowsToClients, classifyRow, readPaste,
   cleanTemplates, validateSettings};
